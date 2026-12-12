@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -11,20 +11,24 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   ArrowRight,
   Box,
   CheckCircle2,
   Clock,
-  Cpu,
+  Flame,
+  FlaskConical,
   MapPin,
+  OctagonAlert,
   Pause,
   Play,
   Radio,
   RotateCcw,
-  Sparkles,
   Thermometer,
+  Wind,
 } from 'lucide-react';
 import {
+  ANOMALY_MODE_META,
   LAUNCH_RANGES,
   VEHICLE_PRESETS,
   formatMissionTime,
@@ -34,6 +38,7 @@ import {
   getVehiclePreset,
 } from '../data/atmosphereModel';
 import {
+  AIAnalysisResult,
   AnomalyMode,
   LaunchRangeId,
   ModuleId,
@@ -43,6 +48,7 @@ import {
   TelemetryPoint,
   VehiclePresetId,
 } from '../types/mission';
+import { FlightOfficerSidePanel } from '../components/FlightOfficerSidePanel';
 
 interface MissionDashboardModuleProps {
   missionName: string;
@@ -51,6 +57,7 @@ interface MissionDashboardModuleProps {
   anomalyMode: AnomalyMode;
   onSelectVehicle: (id: VehiclePresetId) => void;
   onSelectRange: (id: LaunchRangeId) => void;
+  onSelectAnomalyMode: (mode: AnomalyMode) => void;
   simState: SimulationState;
   missionTimeSec: number;
   simSpeed: number;
@@ -58,10 +65,14 @@ interface MissionDashboardModuleProps {
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
+  onAbort: () => void;
   onReset: () => void;
+  onScrubTime: (timeSec: number) => void;
   currentSample: TelemetryPoint;
   telemetry: TelemetryPoint[];
   sensorConfigs: Record<SensorId, SensorRuntimeConfig>;
+  aiResult: AIAnalysisResult | null;
+  onAiResultChange: (result: AIAnalysisResult) => void;
   onNavigate: (moduleId: ModuleId) => void;
 }
 
@@ -72,6 +83,7 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
   anomalyMode,
   onSelectVehicle,
   onSelectRange,
+  onSelectAnomalyMode,
   simState,
   missionTimeSec,
   simSpeed,
@@ -79,12 +91,18 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
   onStart,
   onPause,
   onResume,
+  onAbort,
   onReset,
+  onScrubTime,
   currentSample,
   telemetry,
   sensorConfigs,
+  aiResult,
+  onAiResultChange,
   onNavigate,
 }) => {
+  const [kalmanChannel, setKalmanChannel] = useState<'pc' | 'tt'>('pc');
+
   const vehicle = getVehiclePreset(vehiclePresetId);
   const range = getLaunchRange(launchRangeId);
   const metEvents = getMetEventsForVehicle(vehiclePresetId);
@@ -93,70 +111,139 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
   const progressPct = Math.min(100, (missionTimeSec / vehicle.missionDurationSec) * 100);
 
   const chartData = telemetry.length > 0 ? telemetry : [currentSample];
+  const poweredWindow = useMemo(() => {
+    const cutoff = Math.max(vehicle.sustainerBurnEndSec + 45, 75);
+    const filtered = chartData.filter((d) => d.timeSec <= cutoff);
+    return filtered.length > 0 ? filtered : chartData.slice(-30);
+  }, [chartData, vehicle.sustainerBurnEndSec]);
+
+  // Scrubbable Flight Milestones (Ignition -> Max-Q -> Stage Sep -> Apogee -> Splashdown)
+  const maxQSec = Math.round(vehicle.boosterBurnSec * 0.85);
+  const timelineMilestones = useMemo(
+    () => [
+      { id: 'ignition', label: 'Ignition', sub: 'T+00:00', timeSec: 0 },
+      { id: 'maxq', label: 'Max-Q', sub: `${vehicle.nominalQMaxKpa} kPa`, timeSec: maxQSec },
+      { id: 'sep', label: 'Stage Sep', sub: `T+${vehicle.stageSepSec}s`, timeSec: vehicle.stageSepSec },
+      {
+        id: 'apogee',
+        label: `Apogee ${vehicle.apogeeTargetKm} km`,
+        sub: `T+${vehicle.apogeeTimeSec}s`,
+        timeSec: vehicle.apogeeTimeSec,
+      },
+      {
+        id: 'splashdown',
+        label: 'Splashdown',
+        sub: `T+${vehicle.splashdownSec}s`,
+        timeSec: vehicle.splashdownSec,
+      },
+    ],
+    [vehicle, maxQSec]
+  );
+
+  const simStatusText =
+    simState === 'running'
+      ? 'LIVE TELEMETRY ACTIVE'
+      : simState === 'paused'
+        ? 'HOLD — SEQUENCE PAUSED'
+        : simState === 'aborted'
+          ? 'ABORTED — RANGE SAFETY FTS'
+          : simState === 'completed'
+            ? 'MISSION COMPLETED'
+            : 'PAD STANDBY — ARMED';
+
+  const simStatusTone =
+    simState === 'running'
+      ? 'text-emerald-300'
+      : simState === 'aborted'
+        ? 'text-rose-400'
+        : simState === 'paused'
+          ? 'text-amber-300'
+          : 'text-cyan-300';
 
   return (
-    <div className="space-y-6">
-      {/* Top Rohini Vehicle & Range Selector + Mission Header */}
-      <div className="aero-panel rounded-xl p-5 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-400">
-              <span className="text-cyan-400">Module 01 · LPSC / Rohini Mission Control</span>
-              <span aria-hidden="true">·</span>
-              <span>{vehicle.agencyLineage}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-orange-400">Simulated Flight-Dynamics Telemetry</span>
+    <div className="space-y-5">
+      {/* FLIGHT DIRECTOR MASTER COMMAND BAR */}
+      <section className="aero-panel rounded-xl p-5 space-y-5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+          {/* Large High-Visibility Digital MET Timer & Vehicle Callsign */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0">
+            <div className="rounded-xl bg-[#070a14] border border-cyan-500/35 px-5 py-3.5 shrink-0">
+              <div className="flex items-center justify-between gap-4 text-[11px] font-mono text-slate-400">
+                <span>MISSION ELAPSED TIME</span>
+                <span className={`font-semibold ${simStatusTone}`}>{simStatusText}</span>
+              </div>
+              <p className="font-mono text-4xl sm:text-5xl font-bold text-cyan-300 tabular-nums tracking-tight mt-1 leading-none">
+                {formatMissionTime(missionTimeSec)}
+              </p>
+              <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400 mt-2">
+                <span className="text-orange-300 font-semibold">{currentSample.stageActive}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-200">{currentSample.atmosphereLayer}</span>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">ALT {currentSample.altitudeKm.toFixed(1)} km</span>
+              </div>
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-50">
-              {missionName}
-            </h2>
-            <p className="text-sm text-slate-400">
-              Active Stage: <span className="text-cyan-300 font-medium">{currentSample.stageActive}</span> ·{' '}
-              Layer: <span className="text-slate-100 font-medium">{currentSample.atmosphereLayer}</span> ·{' '}
-              {phaseDef.description}
-            </p>
+
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-400">
+                <span className="text-cyan-400 font-semibold">{vehicle.designation}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-orange-300">{range.code}</span>
+                <span aria-hidden="true">·</span>
+                <span>{range.coordinates}</span>
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-50 truncate">
+                {missionName}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-2xl">
+                {phaseDef.description}
+              </p>
+            </div>
           </div>
 
+          {/* Interactive IGNITE / HOLD / ABORT / RESET Sequence Controls */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {simState === 'idle' || simState === 'completed' ? (
-              <button
-                type="button"
-                onClick={onStart}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-sm hover:bg-cyan-400 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                Start Launch Sequence
-              </button>
-            ) : simState === 'running' ? (
-              <button
-                type="button"
-                onClick={onPause}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-orange-500 text-slate-950 font-semibold text-sm hover:bg-orange-400 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Pause className="w-4 h-4 fill-current" />
-                Pause Flight
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onResume}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-sm hover:bg-cyan-400 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                Resume Flight
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={simState === 'paused' ? onResume : onStart}
+              disabled={simState === 'running'}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-display font-bold text-sm hover:bg-cyan-400 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {simState === 'paused' ? 'RESUME' : 'IGNITE'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onPause}
+              disabled={simState !== 'running'}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500 text-slate-950 font-display font-bold text-sm hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Pause className="w-4 h-4 fill-current" />
+              HOLD
+            </button>
+
+            <button
+              type="button"
+              onClick={onAbort}
+              disabled={simState === 'aborted' || simState === 'idle'}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-rose-500/70 bg-rose-600/20 text-rose-200 font-display font-bold text-sm hover:bg-rose-600/35 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <OctagonAlert className="w-4 h-4" />
+              ABORT
+            </button>
 
             <button
               type="button"
               onClick={onReset}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-slate-700 bg-slate-900/90 text-slate-200 text-sm font-medium hover:border-slate-500 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 text-xs font-mono font-semibold hover:border-slate-500 transition-colors cursor-pointer whitespace-nowrap"
+              title="Reset to T+00:00.0 Pad Standby"
             >
-              <RotateCcw className="w-4 h-4" />
-              Reset
+              <RotateCcw className="w-3.5 h-3.5" />
+              RESET
             </button>
 
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-800">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
               {[1, 2, 5, 10].map((sp) => (
                 <button
                   key={sp}
@@ -175,467 +262,629 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
           </div>
         </div>
 
-        {/* Indian Launch Vehicle & Range Presets Bar */}
-        <div className="pt-4 border-t border-slate-800/80 grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <p className="text-xs font-mono text-slate-400">ISRO Rohini Launch Vehicle Preset</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(['rh-300-mk2', 'rh-560-mk3'] as VehiclePresetId[]).map((id) => {
-                const p = VEHICLE_PRESETS[id];
-                const active = id === vehiclePresetId;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onSelectVehicle(id)}
-                    className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-cyan-500/15 border-cyan-500/60'
-                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display text-sm font-bold text-slate-100">
-                        {p.designation}
-                      </span>
-                      <span className="font-mono text-xs text-cyan-300 tabular-nums">
-                        {p.apogeeTargetKm} km Apogee
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-mono text-slate-400 mt-1 tabular-nums">
-                      Isp {p.specificImpulseSec}s · PMF {(p.propellantMassFraction * 100).toFixed(0)}% · Burn {p.boosterBurnSec}s/{p.sustainerBurnEndSec - p.sustainerIgnSec}s
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-mono text-slate-400">ISRO Launch Range & Telemetry Complex</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(['terls-thumba', 'sdsc-shar'] as LaunchRangeId[]).map((id) => {
-                const r = LAUNCH_RANGES[id];
-                const active = id === launchRangeId;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onSelectRange(id)}
-                    className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-orange-500/15 border-orange-500/60'
-                        : 'bg-slate-900/70 border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-slate-100 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                        {r.code}
-                      </span>
-                      <span className="font-mono text-[11px] text-orange-300 tabular-nums">
-                        Az {r.launchAzimuthDeg}°
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-mono text-slate-400 mt-1 truncate">
-                      {r.coordinates} · {r.location.split(',')[0]}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Primary LPSC Propulsion & Flight Dynamics Telemetry Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="aero-panel rounded-xl p-4">
-          <p className="text-xs text-slate-400">Mission Elapsed Time (MET)</p>
-          <p className="font-mono text-3xl font-bold text-cyan-300 tabular-nums mt-1">
-            {formatMissionTime(missionTimeSec)}
-          </p>
-          <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-400">{range.code} Range</span>
-            <span className="text-slate-100 tabular-nums">
-              {currentSample.altitudeKm.toFixed(1)} km / {vehicle.apogeeTargetKm} km
+        {/* SCRUBBABLE FLIGHT-TIMELINE BAR (Ignition -> Max-Q -> Stage Sep -> Apogee -> Splashdown) */}
+        <div className="pt-4 border-t border-slate-800/80 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-slate-300 font-semibold">
+              Scrubbable Flight-Timeline Corridor ({vehicle.designation})
             </span>
-          </div>
-        </div>
-
-        <div className="aero-panel rounded-xl p-4">
-          <p className="text-xs text-slate-400">Chamber Pressure (Pc) · Kalman</p>
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="font-mono text-3xl font-bold text-orange-300 tabular-nums">
-              {currentSample.chamberPressureKalmanBar.toFixed(1)}
-            </span>
-            <span className="font-mono text-xs text-slate-400">bar</span>
-            <span className="font-mono text-xs text-slate-400 ml-auto tabular-nums">
-              Raw {currentSample.chamberPressureBar.toFixed(1)}
-            </span>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-400">Nozzle Throat Tt</span>
-            <span className="text-slate-100 tabular-nums">
-              {currentSample.nozzleThroatTempKalmanK.toFixed(0)} K
-            </span>
-          </div>
-        </div>
-
-        <div className="aero-panel rounded-xl p-4">
-          <p className="text-xs text-slate-400">Aerodynamics (Mach & Q_max)</p>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="font-mono text-3xl font-bold text-slate-50 tabular-nums">
-              M {currentSample.machNumber.toFixed(2)}
-            </span>
-            <span className="font-mono text-xs text-cyan-300 ml-auto tabular-nums">
-              Q {currentSample.dynamicPressureKpa.toFixed(1)} kPa
-            </span>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-400">Axial / Lateral Load</span>
-            <span className="text-slate-100 tabular-nums">
-              {(currentSample.accelerationG ?? 0).toFixed(2)} G / {currentSample.lateralG.toFixed(2)} G
-            </span>
-          </div>
-        </div>
-
-        <div className="aero-panel rounded-xl p-4">
-          <p className="text-xs text-slate-400">Upper Atmosphere & Link</p>
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="font-mono text-2xl font-bold text-emerald-300 tabular-nums">
-              {currentSample.atmosphereLayer}
-            </span>
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono">
-            <span className="text-slate-400">Sensors {activeSensorsCount}/7</span>
             <span className="text-cyan-300 tabular-nums">
-              {currentSample.rssiDbm.toFixed(0)} dBm · {anomalyMode === 'none' ? 'Nominal' : 'Anomaly'}
+              Drag timeline or click any milestone · {progressPct.toFixed(1)}% of{' '}
+              {vehicle.missionDurationSec}s
             </span>
           </div>
-        </div>
-      </div>
 
-      {/* Real-Time MET Event Sequencer (7 Required Rohini Mission Events) */}
-      <div className="aero-panel rounded-xl p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-lg font-semibold text-slate-100">
-              Real-Time MET Flight Event Sequencer ({vehicle.designation})
-            </h3>
-            <p className="text-xs text-slate-400">
-              Two-stage sounding rocket sequence from {range.name} ({range.recoveryZone})
-            </p>
-          </div>
-          <div className="font-mono text-xs text-cyan-300 tabular-nums">
-            Progress: {progressPct.toFixed(1)}% · Duration {vehicle.missionDurationSec}s
-          </div>
-        </div>
-
-        {/* Animated Progress Track */}
-        <div className="relative h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-orange-500 via-cyan-400 to-emerald-400 transition-all duration-200"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
-          {metEvents.map((evt, idx) => {
-            const nextEvt = metEvents[idx + 1];
-            const executed = missionTimeSec >= evt.timeSec;
-            const isCurrent =
-              executed && (!nextEvt || missionTimeSec < nextEvt.timeSec);
-            return (
+          {/* Interactive Range Track */}
+          <div className="relative pt-1 pb-2">
+            <div className="relative h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden">
               <div
-                key={evt.id}
-                className={`rounded-lg p-3 border transition-colors ${
-                  isCurrent
-                    ? 'bg-cyan-500/15 border-cyan-500/60'
-                    : executed
-                      ? 'bg-slate-900/90 border-slate-700/80'
-                      : 'bg-slate-950/60 border-slate-800/70 opacity-75'
+                className={`h-full transition-[width] duration-75 ${
+                  simState === 'aborted'
+                    ? 'bg-rose-500'
+                    : 'bg-gradient-to-r from-orange-500 via-amber-400 to-cyan-400'
                 }`}
-              >
-                <div className="flex items-center justify-between text-[11px] font-mono">
-                  <span className={isCurrent ? 'text-cyan-300 font-semibold' : 'text-slate-400'}>
-                    {evt.code}
-                  </span>
-                  {executed ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  ) : (
-                    <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  )}
-                </div>
-                <p
-                  className={`text-xs font-semibold mt-1.5 leading-snug ${
-                    isCurrent ? 'text-white' : executed ? 'text-slate-200' : 'text-slate-400'
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={vehicle.missionDurationSec}
+              step={1}
+              value={Math.min(vehicle.missionDurationSec, Math.round(missionTimeSec))}
+              onChange={(e) => onScrubTime(Number(e.target.value))}
+              aria-label="Scrub mission flight timeline in seconds"
+              className="flight-scrubber absolute inset-x-0 top-0 w-full h-5"
+            />
+          </div>
+
+          {/* Clickable Milestone Quick-Jump Buttons */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {timelineMilestones.map((ms) => {
+              const reached = missionTimeSec >= ms.timeSec;
+              const isNear = Math.abs(missionTimeSec - ms.timeSec) <= 6;
+              return (
+                <button
+                  key={ms.id}
+                  type="button"
+                  onClick={() => onScrubTime(ms.timeSec)}
+                  className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                    isNear
+                      ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-100'
+                      : reached
+                        ? 'bg-slate-900/90 border-slate-700/80 text-slate-200 hover:border-cyan-500/50'
+                        : 'bg-slate-950/70 border-slate-800/80 text-slate-400 hover:border-slate-600'
                   }`}
                 >
-                  {evt.label}
-                </p>
-                <p className="text-[11px] font-mono text-slate-400 mt-1 tabular-nums">
-                  {evt.nominalAltitudeKm} km · {evt.subsystem}
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold truncate">{ms.label}</span>
+                    {reached ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    )}
+                  </div>
+                  <p className="font-mono text-[11px] text-slate-400 tabular-nums mt-0.5">
+                    {ms.sub}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* VEHICLE & LAUNCH RANGE SELECTOR STRIP */}
+        <div className="pt-4 border-t border-slate-800/80 grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-mono text-slate-400 mr-1">Vehicle:</span>
+            {(['rh-300-mk2', 'rh-560-mk3'] as VehiclePresetId[]).map((id) => {
+              const p = VEHICLE_PRESETS[id];
+              const active = id === vehiclePresetId;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSelectVehicle(id)}
+                  className={`px-3.5 py-2 rounded-lg border text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-100 font-semibold'
+                      : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+                  }`}
+                >
+                  {p.designation} · {p.apogeeTargetKm} km (Isp {p.specificImpulseSec}s)
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center lg:justify-end gap-2">
+            <span className="text-xs font-mono text-slate-400 mr-1">Launch Range:</span>
+            {(['terls-thumba', 'sdsc-shar'] as LaunchRangeId[]).map((id) => {
+              const r = LAUNCH_RANGES[id];
+              const active = id === launchRangeId;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSelectRange(id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-orange-500/20 border-orange-400/70 text-orange-100 font-semibold'
+                      : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+                  }`}
+                >
+                  <MapPin className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                  {r.code} ({r.location.split(',')[0]})
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* MAIN ASYMMETRIC FLIGHT-DIRECTOR WORKSPACE: TELEMETRY LEFT (8 cols) + GEMINI OFFICER RIGHT (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        {/* LEFT/MAIN 8 COLUMNS: CLEARLY SEPARATED PROPULSION HEALTH & ATMOSPHERIC PROFILING */}
+        <div className="xl:col-span-8 space-y-5">
+          {/* ZONE A: PROPULSION HEALTH (LPSC TRANSDUCERS & LIVE KALMAN FILTER SMOOTHING) */}
+          <section className="aero-panel rounded-xl p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-orange-500/25">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-orange-500/15 border border-orange-500/40 flex items-center justify-center shrink-0">
+                  <Flame className="w-4 h-4 text-orange-400" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-slate-50 leading-tight">
+                    Propulsion Health · LPSC Transducers &amp; Kalman Conditioning
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    One-click transducer fault injection with live 1D Kalman filter noise &amp; oscillation smoothing
+                  </p>
+                </div>
+              </div>
+
+              {/* One-Click LPSC Transducer Fault Injection Buttons */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'none', label: 'Nominal' },
+                    { id: 'chamber_oscillation', label: 'Pc Oscillation' },
+                    { id: 'thermocouple_drift', label: 'Sensor Drift' },
+                    { id: 'fin_roll_coupling', label: 'Roll Coupling' },
+                  ] as { id: AnomalyMode; label: string }[]
+                ).map((item) => {
+                  const active = anomalyMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectAnomalyMode(item.id);
+                        if (item.id === 'thermocouple_drift') setKalmanChannel('tt');
+                        if (item.id === 'chamber_oscillation') setKalmanChannel('pc');
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? item.id === 'none'
+                            ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 font-semibold'
+                            : 'bg-orange-500/20 border-orange-400/70 text-orange-200 font-semibold'
+                          : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {item.id !== 'none' && active ? '▲ ' : ''}
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Fault Diagnostic Banner */}
+            {anomalyMode !== 'none' && (
+              <div className="rounded-lg border border-orange-500/40 bg-orange-950/25 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-orange-200">
+                  <AlertTriangle className="w-4 h-4 text-orange-400 shrink-0" />
+                  <span>
+                    <strong className="font-mono">{ANOMALY_MODE_META[anomalyMode].shortLabel}:</strong>{' '}
+                    {ANOMALY_MODE_META[anomalyMode].description}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* 4 High-Visibility Propulsion KPI Readouts */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">CHAMBER PRESSURE (Pc)</p>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="font-mono text-2xl font-bold text-orange-300 tabular-nums">
+                    {currentSample.chamberPressureKalmanBar.toFixed(1)}
+                  </span>
+                  <span className="font-mono text-xs text-slate-400">bar</span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                  Raw {currentSample.chamberPressureBar.toFixed(1)} · Nom{' '}
+                  {currentSample.nominalChamberPressureBar.toFixed(1)}
                 </p>
               </div>
-            );
-          })}
-        </div>
-      </div>
 
-      {/* Live Charts Row: Altitude Envelope + LPSC Propulsion Transducers */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-        <div className="xl:col-span-2 aero-panel rounded-xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="font-display text-base font-semibold text-slate-100">
-                Simulated Altitude vs. Nominal Trajectory Envelope (km)
-              </h3>
-              <p className="text-xs text-slate-400">
-                {vehicle.designation} · Target Apogee {vehicle.apogeeTargetKm} km (Troposphere → Thermosphere)
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('simulation')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
-            >
-              Flight Dynamics Console <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="dashAltGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis
-                  dataKey="timeSec"
-                  stroke="#64748b"
-                  tick={{ fontSize: 11, fill: '#94a3b8' }}
-                  tickFormatter={(v) => `${v}s`}
-                />
-                <YAxis
-                  stroke="#64748b"
-                  tick={{ fontSize: 11, fill: '#94a3b8' }}
-                  tickFormatter={(v) => `${v} km`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0b1222',
-                    borderColor: '#334155',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                  }}
-                  labelFormatter={(l) => `MET: T+${l}s`}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="altitudeKm"
-                  name="Actual Altitude (km)"
-                  stroke="#22d3ee"
-                  strokeWidth={2.2}
-                  fill="url(#dashAltGrad)"
-                  isAnimationActive={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="nominalAltitudeKm"
-                  name="Nominal Envelope (km)"
-                  stroke="#fb923c"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Live LPSC Propulsion & Upper-Atmosphere Snapshot */}
-        <div className="aero-panel rounded-xl p-5 flex flex-col justify-between gap-4">
-          <div>
-            <h3 className="font-display text-base font-semibold text-slate-100">
-              Live LPSC & Payload Readouts
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5 font-mono">
-              Pkt #{currentSample.packetId} · Downrange {currentSample.downrangeKm} km
-            </p>
-          </div>
-
-          <div className="divide-y divide-slate-800/80 text-sm">
-            {[
-              {
-                label: 'Chamber Pressure (Pc)',
-                value: `${currentSample.chamberPressureKalmanBar.toFixed(2)} bar`,
-                tone: 'text-orange-300',
-              },
-              {
-                label: 'Nozzle Throat Temp (Tt)',
-                value: `${currentSample.nozzleThroatTempKalmanK.toFixed(0)} K`,
-                tone: 'text-amber-300',
-              },
-              {
-                label: 'Dynamic Pressure (Q)',
-                value: `${currentSample.dynamicPressureKpa.toFixed(1)} kPa`,
-                tone: 'text-cyan-300',
-              },
-              {
-                label: 'Roll Rate / Lateral G',
-                value: `${currentSample.rollRateKalmanDegS.toFixed(0)} °/s · ${currentSample.lateralG.toFixed(2)} G`,
-                tone: 'text-sky-300',
-              },
-              {
-                label: 'Neutral Mass Density',
-                value: `${currentSample.neutralDensityKgM3.toExponential(2)} kg/m³`,
-                tone: 'text-slate-100',
-              },
-              {
-                label: 'Electron Density (Ne)',
-                value: `${currentSample.electronDensityCm3.toLocaleString()} e⁻/cm³`,
-                tone: 'text-emerald-300',
-              },
-            ].map((row) => (
-              <div key={row.label} className="py-2.5 flex items-center justify-between gap-2">
-                <span className="text-slate-400 text-xs">{row.label}</span>
-                <span className={`font-mono text-xs font-semibold tabular-nums ${row.tone}`}>
-                  {row.value}
-                </span>
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">NOZZLE THROAT (Tt)</p>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="font-mono text-2xl font-bold text-amber-300 tabular-nums">
+                    {currentSample.nozzleThroatTempKalmanK.toFixed(0)}
+                  </span>
+                  <span className="font-mono text-xs text-slate-400">K</span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                  Raw {currentSample.nozzleThroatTempK.toFixed(0)} K · Kalman
+                </p>
               </div>
-            ))}
-          </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('sensors')}
-            className="w-full py-2 px-3 rounded-lg border border-slate-700 bg-slate-900/90 text-xs font-medium text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200 transition-colors cursor-pointer"
-          >
-            Open LPSC Signal Conditioning & Sensors
-          </button>
-        </div>
-      </div>
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">DYNAMIC PRESSURE (Q)</p>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="font-mono text-2xl font-bold text-cyan-300 tabular-nums">
+                    {currentSample.dynamicPressureKpa.toFixed(1)}
+                  </span>
+                  <span className="font-mono text-xs text-slate-400">kPa</span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                  Limit {vehicle.nominalQMaxKpa} kPa Q_max
+                </p>
+              </div>
 
-      {/* Secondary Row: Chamber Pressure & Throat Temp Burn Trace + Quick Links */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 aero-panel rounded-xl p-5">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h3 className="font-display text-base font-semibold text-slate-100">
-                Stage 1 & Stage 2 Chamber Pressure (bar) & Throat Temperature (K)
-              </h3>
-              <p className="text-xs text-slate-400">
-                Boost-sustainer propulsion telemetry across the initial powered flight window
-              </p>
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">MACH &amp; G-LOAD</p>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="font-mono text-2xl font-bold text-slate-50 tabular-nums">
+                    M {currentSample.machNumber.toFixed(2)}
+                  </span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                  Ax {(currentSample.accelerationG ?? 0).toFixed(1)}G · Lat{' '}
+                  {currentSample.lateralG.toFixed(2)}G
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('ai')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
-            >
-              Gemini Flight Officer <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="h-52 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={chartData.filter((d) => d.timeSec <= vehicle.sustainerBurnEndSec + 45)}
-                margin={{ top: 6, right: 16, left: 0, bottom: 0 }}
+
+            {/* Live Luminous Waveform: Raw Transducer vs 1D Kalman Filter Smoothing */}
+            <div className="rounded-lg bg-[#070a14] border border-slate-800/80 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-display text-sm font-semibold text-slate-100">
+                    {kalmanChannel === 'pc'
+                      ? 'Chamber Pressure (Pc) · Raw Transducer vs. 1D Kalman Filter (bar)'
+                      : 'Nozzle Throat Temperature (Tt) · Raw vs. 1D Kalman Filter (K)'}
+                  </h4>
+                  <p className="text-[11px] font-mono text-slate-400">
+                    Orange solid = Kalman Filtered · Slate dashed = Raw Transducer · Cyan dotted = EMA
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setKalmanChannel('pc')}
+                    className={`px-2.5 py-1 rounded text-xs font-mono cursor-pointer transition-colors ${
+                      kalmanChannel === 'pc'
+                        ? 'bg-orange-500/25 text-orange-200 border border-orange-500/50'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Pc (bar)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKalmanChannel('tt')}
+                    className={`px-2.5 py-1 rounded text-xs font-mono cursor-pointer transition-colors ${
+                      kalmanChannel === 'tt'
+                        ? 'bg-orange-500/25 text-orange-200 border border-orange-500/50'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Throat Tt (K)
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={poweredWindow} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis
+                      dataKey="timeSec"
+                      stroke="#64748b"
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickFormatter={(v) => `T+${v}s`}
+                    />
+                    <YAxis
+                      stroke="#64748b"
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickFormatter={(v) => (kalmanChannel === 'pc' ? `${v} bar` : `${v}K`)}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#090d1a',
+                        borderColor: '#334155',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                      }}
+                      labelFormatter={(l) => `MET: T+${l}s`}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey={kalmanChannel === 'pc' ? 'chamberPressureBar' : 'nozzleThroatTempK'}
+                      name={kalmanChannel === 'pc' ? 'Raw Pc (bar)' : 'Raw Tt (K)'}
+                      stroke="#94a3b8"
+                      strokeWidth={1.3}
+                      strokeDasharray="3 3"
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey={
+                        kalmanChannel === 'pc' ? 'chamberPressureEmaBar' : 'nozzleThroatTempEmaK'
+                      }
+                      name={kalmanChannel === 'pc' ? 'EMA Filtered (bar)' : 'EMA Filtered (K)'}
+                      stroke="#22d3ee"
+                      strokeWidth={1.6}
+                      strokeDasharray="2 2"
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey={
+                        kalmanChannel === 'pc'
+                          ? 'chamberPressureKalmanBar'
+                          : 'nozzleThroatTempKalmanK'
+                      }
+                      name={kalmanChannel === 'pc' ? 'Kalman Pc (bar)' : 'Kalman Tt (K)'}
+                      stroke="#fb923c"
+                      strokeWidth={2.6}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </section>
+
+          {/* ZONE B: ATMOSPHERIC PROFILING & TRAJECTORY CORRIDOR (DISTINCT CYAN ZONE) */}
+          <section className="aero-panel rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-cyan-500/25">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center shrink-0">
+                  <Wind className="w-4 h-4 text-cyan-400" />
+                </div>
+                <div>
+                  <h3 className="font-display text-lg font-bold text-slate-50 leading-tight">
+                    Atmospheric Profiling · Upper-Atmosphere &amp; Ionospheric Telemetry
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Troposphere → Stratosphere → Mesosphere → Thermosphere vertical sounding ({activeSensorsCount}/7 payload channels active)
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('analysis')}
+                className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer whitespace-nowrap"
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis
-                  dataKey="timeSec"
-                  stroke="#64748b"
-                  tick={{ fontSize: 11, fill: '#94a3b8' }}
-                  tickFormatter={(v) => `${v}s`}
-                />
-                <YAxis
-                  yAxisId="pc"
-                  stroke="#fb923c"
-                  tick={{ fontSize: 11, fill: '#94a3b8' }}
-                  tickFormatter={(v) => `${v} bar`}
-                />
-                <YAxis
-                  yAxisId="tt"
-                  orientation="right"
-                  stroke="#22d3ee"
-                  tick={{ fontSize: 11, fill: '#94a3b8' }}
-                  tickFormatter={(v) => `${v}K`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0b1222',
-                    borderColor: '#334155',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                  }}
-                />
-                <Line
-                  yAxisId="pc"
-                  type="monotone"
-                  dataKey="chamberPressureKalmanBar"
-                  name="Pc Kalman (bar)"
-                  stroke="#fb923c"
-                  strokeWidth={2.2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-                <Line
-                  yAxisId="tt"
-                  type="monotone"
-                  dataKey="nozzleThroatTempKalmanK"
-                  name="Throat Temp Kalman (K)"
-                  stroke="#22d3ee"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+                Vertical Profile Charts <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* 4 High-Visibility Atmospheric KPI Readouts */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">ALTITUDE / APOGEE</p>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="font-mono text-2xl font-bold text-cyan-300 tabular-nums">
+                    {currentSample.altitudeKm.toFixed(1)}
+                  </span>
+                  <span className="font-mono text-xs text-slate-400">km</span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                  Target {vehicle.apogeeTargetKm} km · DR {currentSample.downrangeKm} km
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">ATMOSPHERIC LAYER</p>
+                <p className="font-display text-xl font-bold text-slate-50 mt-1.5 truncate">
+                  {currentSample.atmosphereLayer}
+                </p>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 tabular-nums">
+                  Temp {currentSample.temperatureC !== null ? `${currentSample.temperatureC.toFixed(1)} °C` : 'OFF'}
+                </p>
+              </div>
+
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">NEUTRAL DENSITY</p>
+                <div className="flex items-baseline gap-1 mt-1">
+                  <span className="font-mono text-xl font-bold text-sky-300 tabular-nums">
+                    {currentSample.neutralDensityKgM3.toExponential(2)}
+                  </span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1">kg/m³ (MSIS model)</p>
+              </div>
+
+              <div className="rounded-lg bg-slate-950/80 border border-slate-800/90 p-3.5">
+                <p className="text-[11px] font-mono text-slate-400">ELECTRON DENSITY (Ne)</p>
+                <div className="flex items-baseline gap-1 mt-1">
+                  <span className="font-mono text-xl font-bold text-emerald-300 tabular-nums">
+                    {currentSample.electronDensityCm3.toLocaleString()}
+                  </span>
+                </div>
+                <p className="text-[11px] font-mono text-slate-500 mt-1">e⁻/cm³ (Langmuir probe)</p>
+              </div>
+            </div>
+
+            {/* Dual Luminous Atmospheric Waveforms */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Waveform 1: Altitude vs Nominal Trajectory Envelope */}
+              <div className="rounded-lg bg-[#070a14] border border-slate-800/80 p-4 space-y-2">
+                <h4 className="font-display text-sm font-semibold text-slate-100">
+                  Altitude vs. Nominal Envelope (km)
+                </h4>
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartData} margin={{ top: 6, right: 10, left: -10, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="fdAltGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#22d3ee" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                      <XAxis
+                        dataKey="timeSec"
+                        stroke="#64748b"
+                        tick={{ fontSize: 10, fill: '#94a3b8' }}
+                        tickFormatter={(v) => `${v}s`}
+                      />
+                      <YAxis
+                        stroke="#64748b"
+                        tick={{ fontSize: 10, fill: '#94a3b8' }}
+                        tickFormatter={(v) => `${v}`}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#090d1a',
+                          borderColor: '#334155',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                        }}
+                        labelFormatter={(l) => `MET: T+${l}s`}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="altitudeKm"
+                        name="Actual Alt (km)"
+                        stroke="#22d3ee"
+                        strokeWidth={2.4}
+                        fill="url(#fdAltGrad)"
+                        isAnimationActive={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="nominalAltitudeKm"
+                        name="Nominal Alt (km)"
+                        stroke="#fb923c"
+                        strokeWidth={1.5}
+                        strokeDasharray="4 4"
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Waveform 2: Electron Density (log10) & Ambient Temp */}
+              <div className="rounded-lg bg-[#070a14] border border-slate-800/80 p-4 space-y-2">
+                <h4 className="font-display text-sm font-semibold text-slate-100">
+                  Ionospheric Ne (log₁₀) &amp; Ambient Temp (°C)
+                </h4>
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{ top: 6, right: 6, left: -10, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                      <XAxis
+                        dataKey="timeSec"
+                        stroke="#64748b"
+                        tick={{ fontSize: 10, fill: '#94a3b8' }}
+                        tickFormatter={(v) => `${v}s`}
+                      />
+                      <YAxis
+                        yAxisId="ne"
+                        stroke="#22d3ee"
+                        tick={{ fontSize: 10, fill: '#94a3b8' }}
+                      />
+                      <YAxis
+                        yAxisId="temp"
+                        orientation="right"
+                        stroke="#fb923c"
+                        tick={{ fontSize: 10, fill: '#94a3b8' }}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#090d1a',
+                          borderColor: '#334155',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                        }}
+                        labelFormatter={(l) => `MET: T+${l}s`}
+                      />
+                      <Line
+                        yAxisId="ne"
+                        type="monotone"
+                        dataKey="electronDensityLog10"
+                        name="log10 Ne (e⁻/cm³)"
+                        stroke="#22d3ee"
+                        strokeWidth={2.2}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                      <Line
+                        yAxisId="temp"
+                        type="monotone"
+                        dataKey="temperatureC"
+                        name="Ambient Temp (°C)"
+                        stroke="#fb923c"
+                        strokeWidth={1.8}
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        {/* RIGHT 4 COLUMNS: GEMINI AI FLIGHT READINESS OFFICER SIDE PANEL */}
+        <div className="xl:col-span-4">
+          <FlightOfficerSidePanel
+            vehiclePresetId={vehiclePresetId}
+            launchRangeId={launchRangeId}
+            anomalyMode={anomalyMode}
+            simState={simState}
+            missionName={missionName}
+            currentSample={currentSample}
+            telemetry={telemetry}
+            aiResult={aiResult}
+            onAiResultChange={onAiResultChange}
+            onOpenFullReport={() => onNavigate('ai')}
+          />
+        </div>
+      </div>
+
+      {/* BOTTOM STRIP: FULL 7-EVENT MET SEQUENCER & WORKBENCH SUBSYSTEM JUMP LINKS */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-8 aero-panel rounded-xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-base font-semibold text-slate-100">
+              Rohini 7-Event Mission Sequencer ({vehicle.designation})
+            </h3>
+            <span className="font-mono text-xs text-slate-400">{range.recoveryZone}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {metEvents.map((evt, idx) => {
+              const nextEvt = metEvents[idx + 1];
+              const executed = missionTimeSec >= evt.timeSec;
+              const isCurrent = executed && (!nextEvt || missionTimeSec < nextEvt.timeSec);
+              return (
+                <button
+                  key={evt.id}
+                  type="button"
+                  onClick={() => onScrubTime(evt.timeSec)}
+                  className={`rounded-lg p-2.5 border text-left transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'bg-cyan-500/15 border-cyan-500/60'
+                      : executed
+                        ? 'bg-slate-900/90 border-slate-700/80 hover:border-cyan-500/50'
+                        : 'bg-slate-950/60 border-slate-800/70 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className={isCurrent ? 'text-cyan-300 font-semibold' : 'text-slate-400'}>
+                      {evt.code}
+                    </span>
+                    {executed ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Clock className="w-3 h-3 text-slate-500 shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-100 mt-1 leading-tight">
+                    {evt.label}
+                  </p>
+                  <p className="text-[10px] font-mono text-slate-400 mt-0.5 tabular-nums">
+                    {evt.nominalAltitudeKm} km
+                  </p>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Direct Workbench Navigation */}
-        <div className="aero-panel rounded-xl p-5 flex flex-col justify-between gap-3">
+        <div className="xl:col-span-4 aero-panel rounded-xl p-5 space-y-2.5">
           <h3 className="font-display text-base font-semibold text-slate-100">
-            Workbench Subsystems
+            Engineering Subsystems
           </h3>
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2">
             {[
-              {
-                id: 'sensors' as ModuleId,
-                title: 'LPSC Transducers & Kalman Filter',
-                desc: 'Anomaly injection, raw vs Kalman & EMA conditioning',
-                icon: Thermometer,
-              },
-              {
-                id: 'analysis' as ModuleId,
-                title: 'Upper-Atmosphere Vertical Profiles',
-                desc: 'Neutral density, electron density & 4-layer thermal profile',
-                icon: Cpu,
-              },
-              {
-                id: 'ai' as ModuleId,
-                title: 'Gemini Flight Dynamics Officer',
-                desc: 'Q_max, Pc envelope review & post-flight anomaly report',
-                icon: Sparkles,
-              },
-              {
-                id: 'rocket3d' as ModuleId,
-                title: '3D Rohini Structural Model',
-                desc: '360° cutaway inspection & animated 3D trajectory',
-                icon: Box,
-              },
-              {
-                id: 'telemetry' as ModuleId,
-                title: 'Range Telemetry Ground Station',
-                desc: 'S-band downlink, packet log & CSV export',
-                icon: Radio,
-              },
+              { id: 'vvlab' as ModuleId, label: 'V&V Propulsion Lab', icon: FlaskConical },
+              { id: 'sensors' as ModuleId, label: 'LPSC Transducers', icon: Thermometer },
+              { id: 'rocket3d' as ModuleId, label: '3D Rohini Model', icon: Box },
+              { id: 'telemetry' as ModuleId, label: 'Range Telemetry', icon: Radio },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -643,18 +892,15 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.id)}
-                  className="w-full flex items-center justify-between gap-3 p-2.5 rounded-lg bg-slate-900/75 border border-slate-800 hover:border-cyan-500/50 text-left transition-colors cursor-pointer group"
+                  className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-slate-900/85 border border-slate-800 hover:border-cyan-500/55 text-left transition-colors cursor-pointer group"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Icon className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-100 group-hover:text-cyan-200 truncate">
-                        {item.title}
-                      </p>
-                      <p className="text-[11px] text-slate-400 truncate">{item.desc}</p>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-cyan-300 shrink-0" />
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Icon className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span className="text-xs font-medium text-slate-200 group-hover:text-cyan-200 truncate">
+                      {item.label}
+                    </span>
+                  </span>
+                  <ArrowRight className="w-3 h-3 text-slate-500 group-hover:text-cyan-300 shrink-0" />
                 </button>
               );
             })}

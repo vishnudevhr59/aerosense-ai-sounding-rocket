@@ -3,6 +3,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ComposedChart,
   Line,
   LineChart,
   ReferenceLine,
@@ -270,6 +271,93 @@ export const FlightSimulationModule: React.FC<FlightSimulationModuleProps> = ({
           {lastSavedMessage}
         </div>
       )}
+
+      {/* Explicit Four-Regime Flight & Dual-Event Parachute Recovery Tracker */}
+      <div className="aero-panel rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-display text-sm font-bold text-slate-100">
+            Four-Regime Flight &amp; Dual-Event Parachute Recovery Sequencer
+          </span>
+          <span className="font-mono text-cyan-300 tabular-nums">
+            Live Alt: {currentSample.altitudeM.toLocaleString()} m AGL · V_z:{' '}
+            {currentSample.verticalVelocityMs >= 0 ? '+' : ''}
+            {currentSample.verticalVelocityMs.toFixed(1)} m/s
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {(() => {
+            const isBoost = missionTimeSec <= vehicle.sustainerBurnEndSec;
+            const isCoast =
+              missionTimeSec > vehicle.sustainerBurnEndSec &&
+              missionTimeSec < vehicle.apogeeTimeSec;
+            const isMain =
+              missionTimeSec >= vehicle.apogeeTimeSec && currentSample.altitudeM <= 450;
+            const isDrogue =
+              missionTimeSec >= vehicle.apogeeTimeSec && currentSample.altitudeM > 450;
+
+            const regimes = [
+              {
+                id: 'boost',
+                label: '1. Boost Phase',
+                sub: `T+0s → T+${vehicle.sustainerBurnEndSec}s Powered`,
+                metric: 'Stage 1 & 2 Burn',
+                active: isBoost,
+                done: missionTimeSec > vehicle.sustainerBurnEndSec,
+                tone: 'border-orange-500/60 bg-orange-500/15 text-orange-200',
+              },
+              {
+                id: 'coast',
+                label: '2. Unpowered Coast Phase',
+                sub: `T+${vehicle.sustainerBurnEndSec}s → T+${vehicle.apogeeTimeSec}s`,
+                metric: `Ballistic → ${vehicle.apogeeTargetKm} km`,
+                active: isCoast,
+                done: missionTimeSec >= vehicle.apogeeTimeSec,
+                tone: 'border-cyan-500/60 bg-cyan-500/15 text-cyan-200',
+              },
+              {
+                id: 'drogue',
+                label: '3. Apogee Drogue Chute',
+                sub: 'High-Altitude Stabilization',
+                metric: 'Target Descent −18.0 m/s',
+                active: isDrogue,
+                done: isMain || missionTimeSec >= vehicle.splashdownSec,
+                tone: 'border-amber-500/60 bg-amber-500/15 text-amber-200',
+              },
+              {
+                id: 'main',
+                label: '4. Main Parachute @ 450 m AGL',
+                sub: 'Barometric Trigger ≤ 450 m',
+                metric: 'Touchdown Rate −5.2 m/s',
+                active: isMain,
+                done: missionTimeSec >= vehicle.splashdownSec,
+                tone: 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200',
+              },
+            ];
+
+            return regimes.map((reg) => (
+              <div
+                key={reg.id}
+                className={`rounded-lg p-3 border text-xs transition-colors ${
+                  reg.active
+                    ? reg.tone
+                    : reg.done
+                      ? 'bg-slate-900/90 border-slate-700/80 text-slate-200'
+                      : 'bg-slate-950/60 border-slate-800/70 text-slate-400'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                  <span className="font-semibold">
+                    {reg.active ? '● ACTIVE REGIME' : reg.done ? '✓ COMPLETE' : 'ARMED'}
+                  </span>
+                  <span>{reg.sub}</span>
+                </div>
+                <p className="font-display text-sm font-bold mt-1">{reg.label}</p>
+                <p className="font-mono text-[11px] opacity-85 mt-0.5 tabular-nums">{reg.metric}</p>
+              </div>
+            ));
+          })()}
+        </div>
+      </div>
 
       {/* Animated Sub-Orbital Flight Trajectory + MET Sequencer */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
@@ -573,6 +661,96 @@ export const FlightSimulationModule: React.FC<FlightSimulationModuleProps> = ({
               </LineChart>
             </ResponsiveContainer>
           </div>
+        </div>
+      </div>
+
+      {/* Synchronized Barometric Altitude h(t) & Vertical Velocity V_z(t) Plot */}
+      <div className="aero-panel rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base font-semibold text-slate-100">
+              Simultaneous Barometric Altitude h(t) (km) &amp; Vertical Velocity V_z(t) (m/s)
+            </h3>
+            <p className="text-xs text-slate-400">
+              Tracks powered Boost, Unpowered Coast, Apogee Drogue stabilization (−18 m/s), and 450 m AGL Main Chute touchdown (−5.2 m/s)
+            </p>
+          </div>
+          <span className="font-mono text-xs text-slate-400">
+            Cyan = h(t) (km) · Orange = V_z(t) (m/s)
+          </span>
+        </div>
+        <div className="h-60 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+              <defs>
+                <linearGradient id="simAltDualGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="#22d3ee" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <XAxis
+                dataKey="timeSec"
+                stroke="#64748b"
+                tick={{ fontSize: 11, fill: '#94a3b8' }}
+                tickFormatter={(v) => `T+${v}s`}
+              />
+              <YAxis
+                yAxisId="alt"
+                stroke="#22d3ee"
+                tick={{ fontSize: 11, fill: '#94a3b8' }}
+                tickFormatter={(v) => `${v} km`}
+              />
+              <YAxis
+                yAxisId="vz"
+                orientation="right"
+                stroke="#fb923c"
+                tick={{ fontSize: 11, fill: '#94a3b8' }}
+                tickFormatter={(v) => `${v} m/s`}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: '#0b1222',
+                  borderColor: '#334155',
+                  borderRadius: '8px',
+                  fontSize: '12px',
+                }}
+                labelFormatter={(l) => `MET: T+${l}s`}
+              />
+              <ReferenceLine
+                yAxisId="alt"
+                x={vehicle.sustainerBurnEndSec}
+                stroke="#fb923c"
+                strokeDasharray="3 3"
+              />
+              <ReferenceLine
+                yAxisId="alt"
+                x={vehicle.apogeeTimeSec}
+                stroke="#fbbf24"
+                strokeDasharray="3 3"
+              />
+              <Area
+                yAxisId="alt"
+                type="monotone"
+                dataKey="altitudeKm"
+                name="Barometric Altitude h(t) (km)"
+                stroke="#22d3ee"
+                strokeWidth={2.2}
+                fill="url(#simAltDualGrad)"
+                isAnimationActive={false}
+              />
+              <Line
+                yAxisId="vz"
+                type="monotone"
+                dataKey="verticalVelocityMs"
+                name="Vertical Velocity V_z(t) (m/s)"
+                stroke="#fb923c"
+                strokeWidth={2.2}
+                dot={false}
+                isAnimationActive={false}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
         </div>
       </div>
     </div>

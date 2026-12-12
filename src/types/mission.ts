@@ -9,7 +9,9 @@ export type ModuleId =
   | 'telemetry'
   | 'storage'
   | 'reports'
-  | 'knowledge';
+  | 'knowledge'
+  | 'vvlab'
+  | 'stability';
 
 export type VehiclePresetId = 'rh-300-mk2' | 'rh-560-mk3';
 
@@ -36,7 +38,7 @@ export type AtmosphereLayerName =
   | 'Mesosphere'
   | 'Thermosphere';
 
-export type SimulationState = 'idle' | 'running' | 'paused' | 'completed';
+export type SimulationState = 'idle' | 'running' | 'paused' | 'completed' | 'aborted';
 
 export type SensorId =
   | 'temperature'

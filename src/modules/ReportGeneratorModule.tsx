@@ -10,6 +10,7 @@ import {
   buildStatisticalAnalysis,
   computeAtmosphericStatistics,
 } from '../utils/statisticalAnalysis';
+import { exportMissionReportPdf } from '../utils/pdfReportExporter';
 import {
   AIAnalysisResult,
   AnomalyMode,
@@ -223,31 +224,56 @@ export const ReportGeneratorModule: React.FC<ReportGeneratorModuleProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const [pdfNotice, setPdfNotice] = React.useState<string | null>(null);
+
+  const handleExportPdf = () => {
+    const filename = exportMissionReportPdf({
+      missionId,
+      missionName,
+      vehiclePresetId,
+      launchRangeId,
+      anomalyMode,
+      telemetry,
+      sensorConfigs,
+      aiResult,
+    });
+    setPdfNotice(`Generated and downloaded printable PDF report: ${filename}`);
+    window.setTimeout(() => setPdfNotice(null), 5000);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 no-print">
         <div>
           <p className="text-xs font-mono text-cyan-400">
-            Module 10 · Post-Flight Anomaly & Performance Summary Report
+            Module 11 · Post-Flight Anomaly &amp; Performance Summary Report
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-50 mt-1">
-            Scientific & Post-Flight Report Generator
+            Scientific &amp; Post-Flight Report Generator
           </h2>
           <p className="text-sm text-slate-400 mt-1 max-w-3xl">
-            Export a structured {vehicle.designation} / {range.code} engineering dossier combining
-            MET event timeline, propulsion transducer envelopes, upper-atmosphere profiles, embedded
-            vector graphs, and Gemini Flight Officer diagnostics.
+            Export a clean printable client-side PDF or HTML engineering dossier for{' '}
+            {vehicle.designation} / {range.code} combining MET event timeline, propulsion envelopes,
+            embedded vector graphs, and Gemini Flight Officer diagnostics.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleDownloadHtmlReport}
+            onClick={handleExportPdf}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            Download HTML Report
+            Export PDF Report (.PDF)
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadHtmlReport}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-orange-500/60 bg-orange-500/15 text-orange-200 font-semibold text-xs hover:bg-orange-500/25 cursor-pointer whitespace-nowrap"
+          >
+            <FileCode className="w-3.5 h-3.5" />
+            HTML
           </button>
           <button
             type="button"
@@ -255,7 +281,7 @@ export const ReportGeneratorModule: React.FC<ReportGeneratorModuleProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900 text-slate-200 text-xs font-medium hover:border-slate-500 cursor-pointer whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
-            Print / Save PDF
+            Print View
           </button>
           <button
             type="button"
@@ -275,6 +301,12 @@ export const ReportGeneratorModule: React.FC<ReportGeneratorModuleProps> = ({
           </button>
         </div>
       </div>
+
+      {pdfNotice && (
+        <div className="no-print rounded-lg border border-emerald-500/50 bg-emerald-950/30 px-4 py-2.5 text-xs font-mono text-emerald-200">
+          ● {pdfNotice}
+        </div>
+      )}
 
       <article className="print-report aero-panel rounded-xl p-6 sm:p-8 space-y-7 max-w-5xl">
         <header className="border-b border-slate-700/80 pb-5 flex flex-wrap items-start justify-between gap-4">

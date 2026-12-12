@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence } from 'motion/react';
 import {
   Activity,
   BarChart3,
   BookOpen,
   Box,
+  Compass,
   Cpu,
   Database,
   FileText,
+  FlaskConical,
   Gauge,
   Menu,
   Pause,
@@ -53,6 +56,9 @@ import { TelemetryStationModule } from './modules/TelemetryStationModule';
 import { MissionStorageModule } from './modules/MissionStorageModule';
 import { ReportGeneratorModule } from './modules/ReportGeneratorModule';
 import { KnowledgeCenterModule } from './modules/KnowledgeCenterModule';
+import { PropulsionVVLabModule } from './modules/PropulsionVVLabModule';
+import { StabilityBallisticsModule } from './modules/StabilityBallisticsModule';
+import { LaunchpadSplashScreen } from './components/LaunchpadSplashScreen';
 
 const STORAGE_KEY = 'aerosense_rohini_lpsc_missions_v2';
 
@@ -65,16 +71,18 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', index: '01', label: 'Mission Control', icon: Gauge },
-  { id: 'rocket3d', index: '02', label: '3D Rohini Model', icon: Box },
-  { id: 'sensors', index: '03', label: 'LPSC Transducers', icon: Thermometer },
-  { id: 'simulation', index: '04', label: 'Flight Dynamics', icon: Rocket },
-  { id: 'analysis', index: '05', label: 'Upper Atmosphere', icon: BarChart3 },
-  { id: 'ai', index: '06', label: 'AI Flight Officer', icon: Sparkles },
-  { id: 'payload', index: '07', label: 'Payload Config', icon: Cpu },
-  { id: 'telemetry', index: '08', label: 'Range Telemetry', icon: Radio },
-  { id: 'storage', index: '09', label: 'Mission Archive', icon: Database },
-  { id: 'reports', index: '10', label: 'Post-Flight Report', icon: FileText },
-  { id: 'knowledge', index: '11', label: 'Knowledge Center', icon: BookOpen },
+  { id: 'vvlab', index: '02', label: 'V&V Propulsion Lab', icon: FlaskConical },
+  { id: 'stability', index: '03', label: 'Stability & Ballistics', icon: Compass },
+  { id: 'rocket3d', index: '04', label: '3D Rohini Model', icon: Box },
+  { id: 'sensors', index: '05', label: 'LPSC Transducers', icon: Thermometer },
+  { id: 'simulation', index: '06', label: 'Flight Dynamics', icon: Rocket },
+  { id: 'analysis', index: '07', label: 'Upper Atmosphere', icon: BarChart3 },
+  { id: 'ai', index: '08', label: 'AI Flight Officer', icon: Sparkles },
+  { id: 'payload', index: '09', label: 'Payload Config', icon: Cpu },
+  { id: 'telemetry', index: '10', label: 'Range Telemetry', icon: Radio },
+  { id: 'storage', index: '11', label: 'Mission Archive', icon: Database },
+  { id: 'reports', index: '12', label: 'Post-Flight PDF', icon: FileText },
+  { id: 'knowledge', index: '13', label: 'Knowledge Center', icon: BookOpen },
 ];
 
 function loadInitialMissions(): MissionRecord[] {
@@ -221,6 +229,8 @@ function telemetryToCsv(points: TelemetryPoint[]): string {
 }
 
 export default function App() {
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [splashKey, setSplashKey] = useState<number>(1);
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -480,6 +490,93 @@ export default function App() {
     setLastSavedMessage(null);
   }, [sensorConfigs, anomalyMode, vehiclePresetId, launchRangeId]);
 
+  const handleAbortSimulation = useCallback(() => {
+    setSimState('aborted');
+    const nextPacketId = packetCounterRef.current++;
+    const abortFrame: TelemetryPoint = {
+      ...currentSample,
+      packetId: nextPacketId,
+      chamberPressureBar: 0,
+      chamberPressureKalmanBar: 0,
+      chamberPressureEmaBar: 0,
+      accelerationG: 0,
+      anomalyFlag: 'RANGE SAFETY ABORT — Flight Termination System (FTS) activated',
+    };
+    setTelemetry((prev) => [...prev, abortFrame]);
+    setLogs((prev) =>
+      [
+        {
+          id: `abort-${nextPacketId}`,
+          packetId: nextPacketId,
+          timestamp: new Date().toISOString(),
+          missionTimeSec: currentSample.timeSec,
+          phase: currentSample.phase,
+          level: 'WARNING' as const,
+          message: 'RANGE SAFETY ABORT — Flight Termination System (FTS) thrust cutoff confirmed',
+          payloadSummary: `Alt ${currentSample.altitudeKm.toFixed(1)} km · Pc 0.0 bar`,
+          rssiDbm: currentSample.rssiDbm,
+          snrDb: currentSample.snrDb,
+        },
+        ...prev,
+      ].slice(0, 240)
+    );
+  }, [currentSample]);
+
+  const handleScrubTime = useCallback(
+    (targetSec: number) => {
+      const dur = vehicle.missionDurationSec;
+      const clamped = Math.max(0, Math.min(dur, Math.round(targetSec)));
+      const dt = dur > 400 ? 2 : 1.5;
+      const freshFilter = createInitialFilterState();
+      const points: TelemetryPoint[] = [];
+      let pid = 3001;
+
+      for (let t = 0; t < clamped; t = Number((t + dt).toFixed(1))) {
+        points.push(
+          generateTelemetrySample(
+            t,
+            pid++,
+            sensorConfigs,
+            anomalyMode,
+            vehiclePresetId,
+            launchRangeId,
+            freshFilter
+          )
+        );
+      }
+      points.push(
+        generateTelemetrySample(
+          clamped,
+          pid++,
+          sensorConfigs,
+          anomalyMode,
+          vehiclePresetId,
+          launchRangeId,
+          freshFilter
+        )
+      );
+
+      packetCounterRef.current = pid;
+      filterStateRef.current = freshFilter;
+      const metEvents = getMetEventsForVehicle(vehiclePresetId);
+      triggeredEventsRef.current = new Set(
+        metEvents.filter((evt) => clamped >= evt.timeSec).map((evt) => evt.id)
+      );
+
+      setTelemetry(points);
+      setLogs(buildLogsFromTelemetry(points, vehiclePresetId));
+      setMissionTimeSec(clamped);
+      setSimState(clamped >= dur ? 'completed' : clamped === 0 ? 'idle' : 'paused');
+    },
+    [vehicle.missionDurationSec, sensorConfigs, anomalyMode, vehiclePresetId, launchRangeId]
+  );
+
+  const handleReplaySplash = useCallback(() => {
+    setSplashKey((k) => k + 1);
+    setShowSplash(true);
+    setMobileMenuOpen(false);
+  }, []);
+
   const handleLoadFullInstant = useCallback(() => {
     regenerateProfile(vehiclePresetId, launchRangeId, anomalyMode);
   }, [regenerateProfile, vehiclePresetId, launchRangeId, anomalyMode]);
@@ -679,21 +776,42 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#060912] text-slate-100 flex">
+    <div className="min-h-screen bg-[#08090F] text-slate-100 flex">
+      {/* Cinematic Launchpad Splash Screen (Auto-boot & Replayable via AEROSENSE AI Logo) */}
+      <AnimatePresence>
+        {showSplash && (
+          <LaunchpadSplashScreen
+            key={splashKey}
+            vehiclePresetId={vehiclePresetId}
+            launchRangeId={launchRangeId}
+            onSelectVehicle={handleSelectVehicle}
+            onSelectRange={handleSelectRange}
+            onEnterConsole={() => setShowSplash(false)}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Desktop Persistent Aerospace Navigation Sidebar */}
-      <aside className="no-print hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-slate-800/80 bg-[#080d1a] sticky top-0 h-screen">
-        <div className="px-5 py-4 border-b border-slate-800/80">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center shrink-0">
-              <Rocket className="w-4 h-4 text-cyan-400" />
+      <aside className="no-print hidden lg:flex lg:flex-col w-64 shrink-0 border-r border-slate-800/80 bg-[#080c17] sticky top-0 h-screen">
+        <div className="px-4 py-3.5 border-b border-slate-800/80">
+          <button
+            type="button"
+            onClick={handleReplaySplash}
+            title="Replay AEROSENSE AI Launchpad Splash Screen"
+            className="w-full flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-slate-900/90 transition-colors cursor-pointer text-left group"
+          >
+            <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/40 group-hover:border-orange-400/70 flex items-center justify-center shrink-0 transition-colors">
+              <Rocket className="w-4 h-4 text-cyan-400 group-hover:text-orange-300 transition-colors" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-display text-base font-bold tracking-wide text-slate-50 truncate">
+              <h1 className="font-display text-base font-bold tracking-wide text-slate-50 group-hover:text-cyan-200 truncate transition-colors">
                 AEROSENSE AI
               </h1>
-              <p className="text-[11px] text-slate-400 truncate">ISRO Rohini · LPSC Workbench</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                ISRO Rohini · Replay Intro
+              </p>
             </div>
-          </div>
+          </button>
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1" aria-label="Mission Modules">
@@ -730,8 +848,22 @@ export default function App() {
           </div>
           <div className="flex items-center justify-between font-mono tabular-nums">
             <span>Link</span>
-            <span className={simState === 'running' ? 'text-emerald-300' : 'text-slate-300'}>
-              {simState === 'running' ? '● Live Telemetry' : simState === 'completed' ? 'Completed' : 'Standby'}
+            <span
+              className={
+                simState === 'running'
+                  ? 'text-emerald-300'
+                  : simState === 'aborted'
+                    ? 'text-rose-400'
+                    : 'text-slate-300'
+              }
+            >
+              {simState === 'running'
+                ? '● Live Telemetry'
+                : simState === 'aborted'
+                  ? '✖ FTS Aborted'
+                  : simState === 'completed'
+                    ? 'Completed'
+                    : 'Standby'}
             </span>
           </div>
         </div>
@@ -744,12 +876,17 @@ export default function App() {
             className="fixed inset-0 bg-black/70"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#080d1a] border-r border-slate-800 h-full flex flex-col z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-[#080c17] border-r border-slate-800 h-full flex flex-col z-10">
             <div className="px-4 py-4 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleReplaySplash}
+                className="flex items-center gap-2 text-left cursor-pointer hover:text-cyan-200"
+                title="Replay AEROSENSE AI Splash Screen"
+              >
                 <Rocket className="w-4 h-4 text-cyan-400" />
                 <span className="font-display font-bold text-slate-50">AEROSENSE AI</span>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -801,6 +938,14 @@ export default function App() {
             >
               <Menu className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              onClick={handleReplaySplash}
+              className="lg:hidden font-display text-sm font-bold tracking-wide text-cyan-300 hover:text-orange-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Replay Launchpad Splash Screen"
+            >
+              AEROSENSE AI
+            </button>
             <div className="flex items-center gap-2 text-xs font-mono truncate">
               <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0 hidden sm:block" />
               <span className="text-slate-100 font-semibold truncate">{vehicle.designation}</span>
@@ -819,7 +964,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             <div className="hidden sm:flex items-center gap-4 text-xs font-mono tabular-nums">
               <span className="text-slate-400">
                 MET <strong className="text-cyan-300">{formatMissionTime(missionTimeSec)}</strong>
@@ -831,6 +976,19 @@ export default function App() {
                 Pc <strong className="text-orange-300">{currentSample.chamberPressureKalmanBar.toFixed(1)} bar</strong>
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveModule(activeModule === 'vvlab' ? 'dashboard' : 'vvlab')}
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                activeModule === 'vvlab'
+                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                  : 'border-slate-700 bg-slate-900/90 text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200'
+              }`}
+            >
+              <FlaskConical className="w-3.5 h-3.5 text-cyan-400" />
+              {activeModule === 'vvlab' ? 'Mission Console' : 'V&V Propulsion Lab'}
+            </button>
 
             {simState === 'running' ? (
               <button
@@ -864,6 +1022,7 @@ export default function App() {
               anomalyMode={anomalyMode}
               onSelectVehicle={handleSelectVehicle}
               onSelectRange={handleSelectRange}
+              onSelectAnomalyMode={handleSelectAnomalyMode}
               simState={simState}
               missionTimeSec={missionTimeSec}
               simSpeed={simSpeed}
@@ -871,11 +1030,33 @@ export default function App() {
               onStart={handleStartSimulation}
               onPause={handlePauseSimulation}
               onResume={handleResumeSimulation}
+              onAbort={handleAbortSimulation}
               onReset={handleResetSimulation}
+              onScrubTime={handleScrubTime}
               currentSample={currentSample}
               telemetry={telemetry}
               sensorConfigs={sensorConfigs}
+              aiResult={aiResult}
+              onAiResultChange={setAiResult}
               onNavigate={setActiveModule}
+            />
+          )}
+
+          {activeModule === 'vvlab' && (
+            <PropulsionVVLabModule
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
+              onSelectVehicle={handleSelectVehicle}
+              onSelectRange={handleSelectRange}
+            />
+          )}
+
+          {activeModule === 'stability' && (
+            <StabilityBallisticsModule
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
+              onSelectVehicle={handleSelectVehicle}
+              onSelectRange={handleSelectRange}
             />
           )}
 

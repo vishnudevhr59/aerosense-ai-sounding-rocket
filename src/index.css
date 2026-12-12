@@ -9,7 +9,7 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #060912;
+    background-color: #08090f;
     color: #e2e8f0;
     color-scheme: dark;
   }
@@ -31,7 +31,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #080d18;
+  background: #08090f;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -46,15 +46,118 @@
 /* Subtle engineering grid background for mission panels */
 .aero-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(30, 41, 59, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(30, 41, 59, 0.28) 1px, transparent 1px);
+    linear-gradient(to right, rgba(30, 41, 59, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 41, 59, 0.24) 1px, transparent 1px);
   background-size: 36px 36px;
 }
 
 .aero-panel {
-  background: rgba(12, 18, 32, 0.84);
-  border: 1px solid rgba(51, 65, 85, 0.55);
+  background: rgba(12, 16, 28, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.52);
   backdrop-filter: blur(10px);
+}
+
+/* Splash Screen Compositor-Only Motion */
+@keyframes emberRise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--ember-dx, 18px), -240px, 0) scale(0.35);
+    opacity: 0;
+  }
+}
+
+@keyframes telemetryArcFlow {
+  0% {
+    stroke-dashoffset: 64;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nozzleGlowPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.animate-ember {
+  animation: emberRise var(--ember-dur, 4.5s) ease-out infinite;
+  animation-delay: var(--ember-delay, 0s);
+  will-change: transform, opacity;
+}
+
+.animate-telemetry-arc {
+  animation: telemetryArcFlow 2.6s linear infinite;
+}
+
+.animate-nozzle-glow {
+  animation: nozzleGlowPulse 2.4s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* Tactile High-Visibility Flight-Timeline Scrubber */
+input[type="range"].flight-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].flight-scrubber::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type="range"].flight-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #22d3ee;
+  border: 3px solid #08090f;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.55), 0 0 14px rgba(34, 211, 238, 0.75);
+  margin-top: -6px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].flight-scrubber::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #fb923c;
+  box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.6), 0 0 16px rgba(251, 146, 60, 0.8);
+}
+
+input[type="range"].flight-scrubber::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #22d3ee;
+  border: 3px solid #08090f;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.55), 0 0 14px rgba(34, 211, 238, 0.75);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ember,
+  .animate-telemetry-arc,
+  .animate-nozzle-glow {
+    animation: none !important;
+  }
 }
 
 /* Print styling for Module 10 Scientific Report */
