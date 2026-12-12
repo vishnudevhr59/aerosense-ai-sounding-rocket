@@ -1,0 +1,6 @@
+{
+  "name": "AEROSENSE AI",
+  "description": "Intelligent Sounding Rocket and Environmental Monitoring Mission — an interactive educational aerospace mission-control and atmospheric profiling simulation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
