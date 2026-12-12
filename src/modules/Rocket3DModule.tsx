@@ -1,10 +1,18 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Info, ShieldAlert } from 'lucide-react';
 import { Rocket3DViewport } from '../components/Rocket3DViewport';
+import { getVehiclePreset } from '../data/atmosphereModel';
 import { ROCKET_COMPONENTS, SENSOR_SPECS } from '../data/rocketComponents';
-import { FlightPhaseId, RocketComponentId, SensorId, SensorRuntimeConfig } from '../types/mission';
+import {
+  FlightPhaseId,
+  RocketComponentId,
+  SensorId,
+  SensorRuntimeConfig,
+  VehiclePresetId,
+} from '../types/mission';
 
 interface Rocket3DModuleProps {
+  vehiclePresetId: VehiclePresetId;
   missionTimeSec: number;
   currentAltitudeKm: number;
   currentPhase: FlightPhaseId;
@@ -16,6 +24,7 @@ interface Rocket3DModuleProps {
 }
 
 export const Rocket3DModule: React.FC<Rocket3DModuleProps> = ({
+  vehiclePresetId,
   missionTimeSec,
   currentAltitudeKm,
   currentPhase,
@@ -26,6 +35,7 @@ export const Rocket3DModule: React.FC<Rocket3DModuleProps> = ({
   onResetSim,
 }) => {
   const [selectedComponent, setSelectedComponent] = useState<RocketComponentId>('payloadCompartment');
+  const vehicle = getVehiclePreset(vehiclePresetId);
 
   const comp =
     ROCKET_COMPONENTS.find((c) => c.id === selectedComponent) ?? ROCKET_COMPONENTS[1];
@@ -35,15 +45,15 @@ export const Rocket3DModule: React.FC<Rocket3DModuleProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-mono text-cyan-400">
-            Module 02 · Interactive Three.js Structural & Payload Model
+            Module 02 · Interactive Three.js Structural & Payload Model ({vehicle.designation})
           </p>
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-50 mt-1">
-            3D Sounding Rocket Visualization
+            3D {vehicle.designation} Sounding Rocket Visualization
           </h2>
           <p className="text-sm text-slate-400 mt-1 max-w-3xl">
-            Inspect the conceptual sounding rocket architecture in 360 degrees, separate sections via
-            the exploded-view slider, highlight internal sensor placements, or switch to the animated
-            3D simulated flight trajectory.
+            Inspect the conceptual two-stage sounding rocket structure ({vehicle.lengthM} m length ·
+            Ø {vehicle.diameterMm} mm · {vehicle.apogeeTargetKm} km target apogee), explore the
+            payload cutaway, or animate the sub-orbital 3D flight corridor.
           </p>
         </div>
         <div className="text-xs text-slate-400 flex items-center gap-2">
@@ -54,6 +64,8 @@ export const Rocket3DModule: React.FC<Rocket3DModuleProps> = ({
 
       {/* Main 3D Viewport */}
       <Rocket3DViewport
+        vehicleDesignation={vehicle.designation}
+        missionDurationSec={vehicle.missionDurationSec}
         selectedComponent={selectedComponent}
         onSelectComponent={setSelectedComponent}
         missionTimeSec={missionTimeSec}

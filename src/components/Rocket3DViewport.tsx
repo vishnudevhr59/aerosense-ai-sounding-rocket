@@ -14,9 +14,10 @@ import {
 } from 'lucide-react';
 import { ROCKET_COMPONENTS, SENSOR_SPECS } from '../data/rocketComponents';
 import { FlightPhaseId, RocketComponentId, SensorId, SensorRuntimeConfig } from '../types/mission';
-import { MISSION_DURATION_SEC } from '../data/atmosphereModel';
 
 interface Rocket3DViewportProps {
+  vehicleDesignation: string;
+  missionDurationSec: number;
   selectedComponent: RocketComponentId;
   onSelectComponent: (id: RocketComponentId) => void;
   missionTimeSec: number;
@@ -175,6 +176,8 @@ function createTurntableTexture(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 export const Rocket3DViewport: React.FC<Rocket3DViewportProps> = ({
+  vehicleDesignation,
+  missionDurationSec,
   selectedComponent,
   onSelectComponent,
   missionTimeSec,
@@ -203,6 +206,7 @@ export const Rocket3DViewport: React.FC<Rocket3DViewportProps> = ({
     payloadXray,
     highlightSensors,
     missionTimeSec,
+    missionDurationSec,
     currentPhase,
     sensorConfigs,
     cameraPresetTrigger: 0,
@@ -215,6 +219,7 @@ export const Rocket3DViewport: React.FC<Rocket3DViewportProps> = ({
   stateRef.current.payloadXray = payloadXray;
   stateRef.current.highlightSensors = highlightSensors;
   stateRef.current.missionTimeSec = missionTimeSec;
+  stateRef.current.missionDurationSec = missionDurationSec;
   stateRef.current.currentPhase = currentPhase;
   stateRef.current.sensorConfigs = sensorConfigs;
 
@@ -977,7 +982,10 @@ export const Rocket3DViewport: React.FC<Rocket3DViewportProps> = ({
         selectionRing.visible = false;
         rocketRoot.scale.setScalar(0.32);
 
-        const flightU = Math.max(0.005, Math.min(0.995, st.missionTimeSec / MISSION_DURATION_SEC));
+        const flightU = Math.max(
+          0.005,
+          Math.min(0.995, st.missionTimeSec / Math.max(1, st.missionDurationSec))
+        );
         trajCurve.getPointAt(flightU, _trajPos);
         trajCurve.getPointAt(Math.min(0.999, flightU + 0.01), _trajNext);
         rocketRoot.position.copy(_trajPos);
@@ -1105,7 +1113,7 @@ export const Rocket3DViewport: React.FC<Rocket3DViewportProps> = ({
           style={{ backgroundColor: 'rgba(8, 13, 25, 0.92)' }}
         >
           <p className="text-[11px] font-mono text-cyan-400">
-            Conceptual Educational 3D Model · Drag to Orbit · Scroll to Zoom
+            {vehicleDesignation} Conceptual 3D Model · Drag to Orbit · Scroll to Zoom
           </p>
           <h3 className="font-display text-base font-semibold text-slate-100 mt-0.5">
             {viewMode === 'inspector' ? activeInfo.name : 'Simulated 3D Sub-Orbital Flight Corridor'}

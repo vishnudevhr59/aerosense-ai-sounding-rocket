@@ -1,4 +1,11 @@
-import { AIAnalysisResult, FlightPhaseId, TelemetryPoint } from '../types/mission';
+import {
+  AIAnalysisResult,
+  AnomalyMode,
+  FlightPhaseId,
+  TelemetryPoint,
+  VehiclePresetId,
+} from '../types/mission';
+import { getVehiclePreset } from '../data/atmosphereModel';
 
 export interface PhaseMetrics {
   phase: FlightPhaseId;
@@ -12,6 +19,9 @@ export interface PhaseMetrics {
   avgHumidityPct: number | null;
   avgAqi: number | null;
   avgUvIndex: number | null;
+  maxMach: number;
+  maxPcBar: number;
+  maxQMaxKpa: number;
 }
 
 function avg(values: number[]): number | null {
@@ -43,13 +53,32 @@ export function computePhaseSummary(
     avgHumidityPct: avg(humidities),
     avgAqi: avg(aqis),
     avgUvIndex: avg(uvs),
+    maxMach: rows.length ? Number(Math.max(...rows.map((r) => r.machNumber)).toFixed(2)) : 0,
+    maxPcBar: rows.length ? Number(Math.max(...rows.map((r) => r.chamberPressureBar)).toFixed(2)) : 0,
+    maxQMaxKpa: rows.length ? Number(Math.max(...rows.map((r) => r.dynamicPressureKpa)).toFixed(2)) : 0,
   };
 }
 
-export function computeAtmosphericStatistics(telemetry: TelemetryPoint[]) {
+export function computeAtmosphericStatistics(
+  telemetry: TelemetryPoint[],
+  vehicleId: VehiclePresetId = 'rh-560-mk3'
+) {
+  const v = getVehiclePreset(vehicleId);
   if (telemetry.length === 0) {
     return {
       maxAltitudeKm: 0,
+      nominalApogeeKm: v.apogeeTargetKm,
+      apogeeDeviationPct: 0,
+      peakMach: 0,
+      peakQMaxKpa: 0,
+      peakPcBar: 0,
+      peakThroatTempK: 300,
+      peakAxialG: 1.0,
+      peakLateralG: 0,
+      peakRollDegS: 0,
+      peakElectronDensityCm3: 0,
+      minNeutralDensityKgM3: 1.225,
+      kalmanNoiseReductionPct: 0,
       surfaceTempC: null as number | null,
       tropopauseMinTempC: null as number | null,
       apogeeTempC: null as number | null,
@@ -66,6 +95,44 @@ export function computeAtmosphericStatistics(telemetry: TelemetryPoint[]) {
   }
 
   const maxAltitudeKm = Math.max(...telemetry.map((p) => p.altitudeKm));
+  const apogeeDeviationPct = Number(
+    (((maxAltitudeKm - v.apogeeTargetKm) / Math.max(1, v.apogeeTargetKm)) * 100).toFixed(2)
+  );
+  const peakMach = Number(Math.max(...telemetry.map((p) => p.machNumber)).toFixed(2));
+  const peakQMaxKpa = Number(Math.max(...telemetry.map((p) => p.dynamicPressureKpa)).toFixed(2));
+  const peakPcBar = Number(Math.max(...telemetry.map((p) => p.chamberPressureBar)).toFixed(2));
+  const peakThroatTempK = Number(Math.max(...telemetry.map((p) => p.nozzleThroatTempK)).toFixed(1));
+  const peakAxialG = Number(
+    Math.max(...telemetry.map((p) => p.accelerationG ?? 0)).toFixed(2)
+  );
+  const peakLateralG = Number(Math.max(...telemetry.map((p) => p.lateralG)).toFixed(2));
+  const peakRollDegS = Number(Math.max(...telemetry.map((p) => p.rollRateDegS)).toFixed(1));
+  const peakElectronDensityCm3 = Math.max(...telemetry.map((p) => p.electronDensityCm3));
+  const minNeutralDensityKgM3 = Math.min(...telemetry.map((p) => p.neutralDensityKgM3));
+
+  // Estimate Kalman filter RMS error reduction on Pc against nominal chamber pressure
+  const burnSamples = telemetry.filter((p) => p.nominalChamberPressureBar > 5);
+  let kalmanNoiseReductionPct = 0;
+  if (burnSamples.length >= 3) {
+    const rawRms = Math.sqrt(
+      burnSamples.reduce(
+        (acc, p) => acc + Math.pow(p.chamberPressureBar - p.nominalChamberPressureBar, 2),
+        0
+      ) / burnSamples.length
+    );
+    const kalmanRms = Math.sqrt(
+      burnSamples.reduce(
+        (acc, p) => acc + Math.pow(p.chamberPressureKalmanBar - p.nominalChamberPressureBar, 2),
+        0
+      ) / burnSamples.length
+    );
+    if (rawRms > 0.05) {
+      kalmanNoiseReductionPct = Number(
+        Math.max(0, Math.min(95, ((rawRms - kalmanRms) / rawRms) * 100)).toFixed(1)
+      );
+    }
+  }
+
   const surfacePoint = telemetry[0];
   const apogeePoint = telemetry.reduce((best, cur) =>
     cur.altitudeM > best.altitudeM ? cur : best
@@ -73,7 +140,11 @@ export function computeAtmosphericStatistics(telemetry: TelemetryPoint[]) {
 
   // Estimate tropospheric lapse rate between 0 and 11 km during ascent
   const tropoPoints = telemetry.filter(
-    (p) => p.timeSec <= 125 && p.altitudeKm >= 0.2 && p.altitudeKm <= 11 && p.temperatureC !== null
+    (p) =>
+      p.timeSec <= v.apogeeTimeSec &&
+      p.altitudeKm >= 0.1 &&
+      p.altitudeKm <= 12 &&
+      p.temperatureC !== null
   );
   let estimatedLapseRateCPerKm: number | null = null;
   if (tropoPoints.length >= 2) {
@@ -89,13 +160,12 @@ export function computeAtmosphericStatistics(telemetry: TelemetryPoint[]) {
 
   const validTemps = telemetry
     .map((p) => p.temperatureC)
-    .filter((v): v is number => v !== null);
+    .filter((val): val is number => val !== null);
   const validPressures = telemetry
     .map((p) => p.pressureHpa)
-    .filter((v): v is number => v !== null);
-  const validUvs = telemetry.map((p) => p.uvIndex).filter((v): v is number => v !== null);
+    .filter((val): val is number => val !== null);
+  const validUvs = telemetry.map((p) => p.uvIndex).filter((val): val is number => val !== null);
 
-  // Compute channel completeness across the 6 numeric environmental channels
   let totalSlots = telemetry.length * 6;
   let filledSlots = 0;
   for (const p of telemetry) {
@@ -107,29 +177,28 @@ export function computeAtmosphericStatistics(telemetry: TelemetryPoint[]) {
     if (p.accelerationG !== null) filledSlots++;
   }
 
-  // Detect anomalous thermal jumps (>6°C change between consecutive samples)
-  const flaggedAnomalyPoints: TelemetryPoint[] = [];
-  for (let i = 1; i < telemetry.length; i++) {
-    const prev = telemetry[i - 1];
-    const cur = telemetry[i];
-    if (
-      cur.anomalyFlag ||
-      (prev.temperatureC !== null &&
-        cur.temperatureC !== null &&
-        Math.abs(cur.temperatureC - prev.temperatureC) > 6.5)
-    ) {
-      flaggedAnomalyPoints.push(cur);
-    }
-  }
+  const flaggedAnomalyPoints = telemetry.filter((p) => Boolean(p.anomalyFlag));
 
   return {
     maxAltitudeKm: Number(maxAltitudeKm.toFixed(2)),
+    nominalApogeeKm: v.apogeeTargetKm,
+    apogeeDeviationPct,
+    peakMach,
+    peakQMaxKpa,
+    peakPcBar,
+    peakThroatTempK,
+    peakAxialG,
+    peakLateralG,
+    peakRollDegS,
+    peakElectronDensityCm3,
+    minNeutralDensityKgM3,
+    kalmanNoiseReductionPct,
     surfaceTempC: surfacePoint.temperatureC,
     tropopauseMinTempC: validTemps.length ? Number(Math.min(...validTemps).toFixed(2)) : null,
     apogeeTempC: apogeePoint.temperatureC,
     estimatedLapseRateCPerKm,
     surfacePressureHpa: surfacePoint.pressureHpa,
-    minPressureHpa: validPressures.length ? Number(Math.min(...validPressures).toFixed(2)) : null,
+    minPressureHpa: validPressures.length ? Number(Math.min(...validPressures).toFixed(4)) : null,
     surfaceHumidityPct: surfacePoint.humidityPct,
     apogeeHumidityPct: apogeePoint.humidityPct,
     maxUvIndex: validUvs.length ? Number(Math.max(...validUvs).toFixed(2)) : null,
@@ -140,113 +209,134 @@ export function computeAtmosphericStatistics(telemetry: TelemetryPoint[]) {
 }
 
 /**
- * Deterministic physics-based atmospheric diagnostics engine (runs locally with zero network delay).
+ * Deterministic LPSC Propulsion & Atmospheric Diagnostics Engine.
  */
-export function buildStatisticalAnalysis(telemetry: TelemetryPoint[]): AIAnalysisResult {
-  const stats = computeAtmosphericStatistics(telemetry);
+export function buildStatisticalAnalysis(
+  telemetry: TelemetryPoint[],
+  vehicleId: VehiclePresetId = 'rh-560-mk3',
+  anomalyMode: AnomalyMode = 'none'
+): AIAnalysisResult {
+  const v = getVehiclePreset(vehicleId);
+  const stats = computeAtmosphericStatistics(telemetry, vehicleId);
   const anomalies: AIAnalysisResult['anomalies'] = [];
 
-  if (stats.flaggedAnomalyPoints.length > 0) {
-    const first = stats.flaggedAnomalyPoints[0];
-    const last = stats.flaggedAnomalyPoints[stats.flaggedAnomalyPoints.length - 1];
+  const pcExceedance = stats.peakPcBar > v.nominalPeakPcBar * 1.09;
+  const throatDrift = stats.peakThroatTempK > v.nominalPeakThroatTempK * 1.07;
+  const rollCoupling = stats.peakLateralG > 1.35 || stats.peakRollDegS > 225;
+  const qMaxElevated = stats.peakQMaxKpa > v.nominalQMaxKpa * 1.05;
+
+  if (pcExceedance || anomalyMode === 'chamber_oscillation') {
     anomalies.push({
-      title: 'Transient Thermal & Hygrometer Excursion Detected',
-      severity: 'Moderate',
-      altitudeContext: `${first.altitudeKm} km – ${last.altitudeKm} km (T+${first.timeSec}s to T+${last.timeSec}s)`,
-      explanation:
-        'A sharp positive deviation (>6.5 °C step gradient) occurred in the simulated temperature and relative humidity streams near the upper tropopause, consistent with a temporary sensor shielding disturbance or telemetry glitch.',
-      confidencePct: 94,
-    });
-  } else {
-    anomalies.push({
-      title: 'No Significant Sensor Drift or Spike Anomalies',
-      severity: 'Low',
-      altitudeContext: `0.0 km – ${stats.maxAltitudeKm} km full profile`,
-      explanation:
-        'All enabled environmental channels maintained continuous physical gradients within expected International Standard Atmosphere tolerances across ascent and descent.',
+      title: 'Chamber Pressure (Pc) Acoustic Oscillation Excursion',
+      severity: 'High',
+      altitudeContext: `Stage 1 / Stage 2 Powered Burn (Peak ${stats.peakPcBar} bar vs ${v.nominalPeakPcBar} bar nominal)`,
+      explanation: `Raw Pc telemetry exhibited rapid oscillatory spikes exceeding nominal ${v.designation} LPSC chamber pressure limits. 1D Kalman signal conditioning attenuated RMS jitter by ${stats.kalmanNoiseReductionPct}%.`,
       confidencePct: 96,
     });
   }
 
-  if (stats.completenessPct < 95) {
+  if (throatDrift || anomalyMode === 'thermocouple_drift') {
     anomalies.push({
-      title: 'Disabled Payload Channel Coverage Reduction',
+      title: 'Nozzle Throat Thermocouple (Tt) Positive Bias Drift',
+      severity: 'Moderate',
+      altitudeContext: `Post-Booster Burnout Thermal Soak (Peak ${stats.peakThroatTempK} K vs ${v.nominalPeakThroatTempK} K nominal)`,
+      explanation:
+        'Nozzle throat temperature readings diverged progressively upward relative to nominal radiative cooling decay, indicating simulated thermocouple reference-junction drift or sensor erosion.',
+      confidencePct: 94,
+    });
+  }
+
+  if (rollCoupling || anomalyMode === 'fin_roll_coupling') {
+    anomalies.push({
+      title: 'Fin-Cant Roll-Pitch Coupling & Lateral G Resonance',
+      severity: 'Moderate',
+      altitudeContext: `Transonic / Supersonic Corridor (Peak Lateral ${stats.peakLateralG} G · Roll ${stats.peakRollDegS} °/s)`,
+      explanation:
+        'Elevated lateral accelerometer vibrations coupled with spin-rate excursions near Q_max indicate simulated fin-cant aerodynamic asymmetry requiring structural load review.',
+      confidencePct: 93,
+    });
+  }
+
+  if (anomalies.length === 0) {
+    anomalies.push({
+      title: 'All LPSC Propulsion & Atmospheric Channels Nominal',
       severity: 'Low',
-      altitudeContext: 'Mission-wide telemetry stream',
-      explanation: `Channel completeness measured ${stats.completenessPct}% because one or more simulated sensors were toggled offline during portions of the flight.`,
-      confidencePct: 99,
+      altitudeContext: `0.0 km – ${stats.maxAltitudeKm} km Full Flight Envelope`,
+      explanation: `Chamber pressure (${stats.peakPcBar} bar), nozzle throat temperature (${stats.peakThroatTempK} K), Q_max (${stats.peakQMaxKpa} kPa), and lateral G-loads (${stats.peakLateralG} G) stayed tightly within ${v.designation} flight readiness margins.`,
+      confidencePct: 97,
     });
   }
 
   const patterns: AIAnalysisResult['patterns'] = [
     {
-      pattern: 'Tropospheric Adiabatic Cooling Gradient',
-      layer: 'Troposphere (0 – 11 km)',
-      explanation:
-        stats.estimatedLapseRateCPerKm !== null
-          ? `Temperature decreased steadily at ${stats.estimatedLapseRateCPerKm} °C/km as the simulated vehicle climbed through the troposphere, closely matching the theoretical -6.5 °C/km ISA lapse rate.`
-          : 'Insufficient low-altitude ascent temperature samples to compute a linear tropospheric lapse rate.',
-      confidencePct: stats.estimatedLapseRateCPerKm !== null ? 95 : 65,
+      pattern: 'Two-Stage Powered Trajectory & Q_max Passage',
+      layer: 'Troposphere – Stratosphere (0 – 45 km)',
+      explanation: `${v.designation} reached Mach ${stats.peakMach} and peak dynamic pressure Q_max of ${stats.peakQMaxKpa} kPa while maintaining ${stats.apogeeDeviationPct >= 0 ? '+' : ''}${stats.apogeeDeviationPct}% apogee tracking relative to the ${v.apogeeTargetKm} km mission target.`,
+      confidencePct: 95,
     },
     {
-      pattern: 'Stratospheric Ozone Radiative Warming',
-      layer: 'Stratosphere (20 – 50 km)',
-      explanation:
-        stats.tropopauseMinTempC !== null && stats.apogeeTempC !== null
-          ? `After reaching a cold minimum of ${stats.tropopauseMinTempC} °C near the tropopause, ambient temperature rebounded toward ${stats.apogeeTempC} °C near ${stats.maxAltitudeKm} km apogee while UV irradiance climbed to ${stats.maxUvIndex ?? 'N/A'} UV Index.`
-          : 'Stratospheric profile becomes visible once the simulated mission surpasses 20 km altitude.',
-      confidencePct: stats.maxAltitudeKm >= 25 ? 93 : 62,
+      pattern: 'Mesopause Thermal Minimum & Thermospheric Heating',
+      layer: 'Mesosphere – Thermosphere (50 – 470 km)',
+      explanation: `Atmospheric kinetic temperature transitioned from a cold mesopause (~-88 °C near 85 km) into rapid solar EUV thermospheric warming toward ${stats.apogeeTempC ?? 'N/A'} °C at ${stats.maxAltitudeKm} km.`,
+      confidencePct: stats.maxAltitudeKm >= 90 ? 94 : 68,
     },
     {
-      pattern: 'Exponential Barometric Pressure Decay & Moisture Drop',
-      layer: 'Full Vertical Column',
-      explanation:
-        stats.surfacePressureHpa !== null && stats.minPressureHpa !== null
-          ? `Static pressure decayed exponentially from ${stats.surfacePressureHpa} hPa at launch to ${stats.minPressureHpa} hPa at peak altitude, accompanied by rapid dehydration above the planetary boundary layer.`
-          : 'Pressure channel disabled or incomplete in current mission window.',
-      confidencePct: stats.minPressureHpa !== null ? 97 : 60,
+      pattern: 'Ionospheric E/F-Region Electron Density Layering',
+      layer: 'Ionosphere (85 – 470 km)',
+      explanation: `Langmuir-probe simulated electron density peaked at ${stats.peakElectronDensityCm3.toLocaleString()} e⁻/cm³ while neutral mass density decayed to ${stats.minNeutralDensityKgM3.toExponential(2)} kg/m³.`,
+      confidencePct: stats.maxAltitudeKm >= 100 ? 96 : 62,
     },
   ];
 
+  const flightReadinessVerdict: AIAnalysisResult['flightReadinessVerdict'] =
+    pcExceedance || anomalyMode === 'chamber_oscillation'
+      ? 'NO-GO / Review Required'
+      : throatDrift || rollCoupling || qMaxElevated || anomalyMode !== 'none'
+        ? 'CAUTION — Minor Deviation'
+        : 'GO — Nominal Envelope';
+
   const qualityRating: AIAnalysisResult['dataQualityAssessment']['overallRating'] =
-    stats.completenessPct >= 95 && stats.flaggedAnomalyPoints.length === 0
+    stats.completenessPct >= 95 && anomalies[0]?.severity === 'Low'
       ? 'Excellent'
       : stats.completenessPct >= 80
         ? 'Good'
-        : stats.completenessPct >= 55
-          ? 'Fair'
-          : 'Degraded';
-
-  const lapsePhrase =
-    stats.estimatedLapseRateCPerKm !== null
-      ? `at approximately ${stats.estimatedLapseRateCPerKm} °C/km`
-      : 'along the simulated vertical profile';
+        : 'Fair';
 
   return {
     source: 'statistical',
     generatedAt: new Date().toISOString(),
-    modelLabel: 'AEROSENSE Statistical ISA Diagnostics Engine',
-    executiveSummary: `Temperature decreased ${lapsePhrase} as the simulated vehicle moved into higher atmospheric layers, reaching a minimum of ${stats.tropopauseMinTempC ?? 'N/A'} °C near the tropopause before exhibiting stratospheric warming toward ${stats.maxAltitudeKm} km apogee. Barometric pressure dropped from ${stats.surfacePressureHpa ?? 'N/A'} hPa to ${stats.minPressureHpa ?? 'N/A'} hPa while UV intensity increased with thinning ozone overhead.`,
-    temperatureTrendAnalysis:
-      stats.estimatedLapseRateCPerKm !== null
-        ? `Linear regression across the simulated troposphere (0–11 km) yields a cooling slope of ${stats.estimatedLapseRateCPerKm} °C/km. Above 20 km, absorption of ultraviolet energy by stratospheric ozone reverses the slope, raising simulated temperature back toward ${stats.apogeeTempC ?? 'N/A'} °C near apogee.`
-        : 'Run or load a mission reaching above 11 km with the Temperature sensor enabled to compute full multi-layer thermal gradients.',
-    atmosphericVariationDetection: `Across ${telemetry.length} simulated telemetry frames, atmospheric pressure spanned ${stats.surfacePressureHpa ?? 'N/A'} hPa down to ${stats.minPressureHpa ?? 'N/A'} hPa. Boundary-layer moisture (${stats.surfaceHumidityPct ?? 'N/A'}% RH at launch) fell to ${stats.apogeeHumidityPct ?? 'N/A'}% RH near peak altitude, and lower-atmosphere particulate concentrations cleared sharply above 4 km.`,
+    modelLabel: `LPSC Flight Dynamics & ISA Diagnostics (${v.designation})`,
+    flightReadinessVerdict,
+    envelopeCompliance: {
+      apogeeDeviationPct: stats.apogeeDeviationPct,
+      qMaxPeakKpa: stats.peakQMaxKpa,
+      qMaxStatus: qMaxElevated ? 'Elevated' : 'Nominal',
+      pcPeakBar: stats.peakPcBar,
+      pcStatus:
+        pcExceedance || anomalyMode === 'chamber_oscillation'
+          ? 'Oscillation Detected'
+          : 'Nominal',
+      throatThermalStatus:
+        throatDrift || anomalyMode === 'thermocouple_drift' ? 'Drift Detected' : 'Nominal',
+    },
+    executiveSummary: `${v.name} achieved a simulated apogee of ${stats.maxAltitudeKm} km (${stats.apogeeDeviationPct >= 0 ? '+' : ''}${stats.apogeeDeviationPct}% vs ${v.apogeeTargetKm} km target) with peak Mach ${stats.peakMach}, Q_max ${stats.peakQMaxKpa} kPa, and peak chamber pressure ${stats.peakPcBar} bar. Upper-atmosphere vertical profiling captured neutral density decay and ionospheric electron density up to ${stats.peakElectronDensityCm3.toLocaleString()} e⁻/cm³. Readiness verdict: ${flightReadinessVerdict}.`,
+    temperatureTrendAnalysis: `Ambient temperature cooled across the troposphere (${stats.estimatedLapseRateCPerKm ?? '-6.5'} °C/km), warmed through the stratospheric ozone layer, reached the cold mesopause near 85 km, and climbed sharply across the lower thermosphere due to solar EUV absorption.`,
+    atmosphericVariationDetection: `Neutral density spanned over ten orders of magnitude down to ${stats.minNeutralDensityKgM3.toExponential(2)} kg/m³, while ionospheric plasma density revealed distinct equatorial E-region (~108 km) and F2-region (~315 km) electron density maxima.`,
     anomalies,
     patterns,
     dataQualityAssessment: {
       overallRating: qualityRating,
       completenessPct: stats.completenessPct,
       calibrationStability:
-        stats.flaggedAnomalyPoints.length > 0
-          ? 'Minor transient excursion flagged for review'
-          : 'Nominal across all active channels',
-      summary: `Dataset contains ${telemetry.length} time-indexed frames with ${stats.completenessPct}% environmental channel population and mean S-band link strength of ${stats.meanRssiDbm ?? 'N/A'} dBm.`,
+        flightReadinessVerdict === 'GO — Nominal Envelope'
+          ? 'All LPSC propulsion & payload transducers within nominal calibration'
+          : 'Transducer excursion flagged — inspect Kalman/EMA signal conditioning',
+      summary: `Evaluated ${telemetry.length} simulated frames (${stats.completenessPct}% sensor completeness). 1D Kalman filtering reduced Pc noise RMS by ${stats.kalmanNoiseReductionPct}%.`,
     },
     scientificRecommendations: [
-      'Compare ascent and descent temperature profiles in Module 5 to inspect simulated thermal hysteresis across the tropopause.',
-      'Enable all 7 payload channels at 1 s or faster sampling during the 65–135 s upper-atmospheric profiling window for maximum vertical resolution.',
-      'Trigger Gemini AI Atmospheric Synthesis for deeper natural-language scientific interpretation and cross-channel correlation commentary.',
+      'Inspect the Transducer Signal Conditioning view in Module 03 to compare raw vs. Kalman vs. EMA chamber pressure and throat temperature traces.',
+      'Cross-check Ascent vs. Descent Mesosphere/Thermosphere profiles in Module 05 to verify ionospheric electron density symmetry.',
+      'Invoke the Gemini Flight Dynamics & Propulsion Diagnostics Officer for full natural-language post-flight anomaly review.',
     ],
   };
 }

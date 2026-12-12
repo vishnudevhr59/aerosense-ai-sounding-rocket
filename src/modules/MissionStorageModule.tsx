@@ -101,12 +101,12 @@ export const MissionStorageModule: React.FC<MissionStorageModuleProps> = ({
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-slate-800 text-slate-400 font-mono">
-                <th className="text-left py-2.5 pr-3">Mission ID & Name</th>
-                <th className="text-left py-2.5 px-2">Date</th>
+                <th className="text-left py-2.5 pr-3">Mission ID & Vehicle</th>
+                <th className="text-left py-2.5 px-2">Range / Date</th>
                 <th className="text-right py-2.5 px-2">Duration</th>
-                <th className="text-right py-2.5 px-2">Max Alt (Sim)</th>
-                <th className="text-right py-2.5 px-2">Min Temp / Press</th>
-                <th className="text-left py-2.5 px-2">Data Collection</th>
+                <th className="text-right py-2.5 px-2">Apogee (Sim)</th>
+                <th className="text-right py-2.5 px-2">Mach / Q_max / Pc</th>
+                <th className="text-left py-2.5 px-2">Data Status</th>
                 <th className="text-left py-2.5 px-2">Completion</th>
                 <th className="text-right py-2.5 pl-3">Actions</th>
               </tr>
@@ -130,22 +130,20 @@ export const MissionStorageModule: React.FC<MissionStorageModuleProps> = ({
                       </div>
                     </td>
                     <td className="py-3 px-2 font-mono text-slate-300 whitespace-nowrap tabular-nums">
-                      {new Date(m.dateIso).toLocaleDateString()}
+                      <div>{m.launchRangeId === 'terls-thumba' ? 'TERLS' : 'SDSC SHAR'}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {new Date(m.dateIso).toLocaleDateString()}
+                      </div>
                     </td>
                     <td className="py-3 px-2 text-right font-mono text-slate-200 tabular-nums whitespace-nowrap">
                       {m.durationSec} s
                     </td>
                     <td className="py-3 px-2 text-right font-mono text-cyan-200 tabular-nums whitespace-nowrap">
-                      {(m.maxAltitudeM / 1000).toFixed(2)} km
+                      {(m.maxAltitudeM / 1000).toFixed(1)} km
                     </td>
                     <td className="py-3 px-2 text-right font-mono text-slate-300 tabular-nums whitespace-nowrap">
-                      {Number.isFinite(m.minTemperatureC) && m.minTemperatureC < 500
-                        ? `${m.minTemperatureC.toFixed(1)} °C`
-                        : '—'}{' '}
-                      /{' '}
-                      {Number.isFinite(m.minPressureHpa) && m.minPressureHpa < 5000
-                        ? `${m.minPressureHpa.toFixed(1)} hPa`
-                        : '—'}
+                      M {(m.peakMach ?? 0).toFixed(1)} · {(m.peakQMaxKpa ?? 0).toFixed(0)} kPa ·{' '}
+                      {(m.peakPcBar ?? 0).toFixed(0)} bar
                     </td>
                     <td className="py-3 px-2 font-mono whitespace-nowrap">
                       <span
@@ -243,14 +241,14 @@ export const MissionStorageModule: React.FC<MissionStorageModuleProps> = ({
               <thead className="sticky top-0 bg-slate-950 border-b border-slate-800 text-slate-400">
                 <tr>
                   <th className="text-left py-2 px-3">MET (s)</th>
-                  <th className="text-left py-2 px-2">Phase</th>
+                  <th className="text-left py-2 px-2">Stage</th>
                   <th className="text-right py-2 px-2">Alt (km)</th>
+                  <th className="text-right py-2 px-2">Mach</th>
+                  <th className="text-right py-2 px-2">Pc (bar)</th>
+                  <th className="text-right py-2 px-2">Tt (K)</th>
+                  <th className="text-right py-2 px-2">Q (kPa)</th>
                   <th className="text-right py-2 px-2">Temp (°C)</th>
-                  <th className="text-right py-2 px-2">Press (hPa)</th>
-                  <th className="text-right py-2 px-2">Hum (%)</th>
-                  <th className="text-right py-2 px-2">AQI</th>
-                  <th className="text-right py-2 px-2">UV</th>
-                  <th className="text-right py-2 px-3">Accel (G)</th>
+                  <th className="text-right py-2 px-3">Ne (e⁻/cm³)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-slate-200">
@@ -259,23 +257,19 @@ export const MissionStorageModule: React.FC<MissionStorageModuleProps> = ({
                   .map((pt: TelemetryPoint) => (
                     <tr key={pt.packetId} className="hover:bg-slate-900/50">
                       <td className="py-1.5 px-3 text-cyan-300">{pt.timeSec.toFixed(1)}</td>
-                      <td className="py-1.5 px-2 text-slate-400">{pt.phase}</td>
-                      <td className="py-1.5 px-2 text-right">{pt.altitudeKm.toFixed(2)}</td>
+                      <td className="py-1.5 px-2 text-slate-400">{pt.stageActive}</td>
+                      <td className="py-1.5 px-2 text-right">{pt.altitudeKm.toFixed(1)}</td>
+                      <td className="py-1.5 px-2 text-right">{pt.machNumber.toFixed(2)}</td>
+                      <td className="py-1.5 px-2 text-right text-orange-300">
+                        {pt.chamberPressureKalmanBar.toFixed(1)}
+                      </td>
+                      <td className="py-1.5 px-2 text-right">{pt.nozzleThroatTempKalmanK.toFixed(0)}</td>
+                      <td className="py-1.5 px-2 text-right">{pt.dynamicPressureKpa.toFixed(1)}</td>
                       <td className="py-1.5 px-2 text-right">
                         {pt.temperatureC !== null ? pt.temperatureC.toFixed(1) : '—'}
                       </td>
-                      <td className="py-1.5 px-2 text-right">
-                        {pt.pressureHpa !== null ? pt.pressureHpa.toFixed(1) : '—'}
-                      </td>
-                      <td className="py-1.5 px-2 text-right">
-                        {pt.humidityPct !== null ? pt.humidityPct.toFixed(1) : '—'}
-                      </td>
-                      <td className="py-1.5 px-2 text-right">{pt.airQualityAqi ?? '—'}</td>
-                      <td className="py-1.5 px-2 text-right">
-                        {pt.uvIndex !== null ? pt.uvIndex.toFixed(1) : '—'}
-                      </td>
-                      <td className="py-1.5 px-3 text-right">
-                        {pt.accelerationG !== null ? pt.accelerationG.toFixed(2) : '—'}
+                      <td className="py-1.5 px-3 text-right text-emerald-300">
+                        {pt.electronDensityCm3.toLocaleString()}
                       </td>
                     </tr>
                   ))}

@@ -9,10 +9,23 @@ import {
   YAxis,
 } from 'recharts';
 import { Download, Radio, Search, Terminal } from 'lucide-react';
-import { FLIGHT_PHASES, formatMissionTime } from '../data/atmosphereModel';
-import { SimulationState, TelemetryLogEntry, TelemetryPoint } from '../types/mission';
+import {
+  formatMissionTime,
+  getLaunchRange,
+  getMetEventsForVehicle,
+  getVehiclePreset,
+} from '../data/atmosphereModel';
+import {
+  LaunchRangeId,
+  SimulationState,
+  TelemetryLogEntry,
+  TelemetryPoint,
+  VehiclePresetId,
+} from '../types/mission';
 
 interface TelemetryStationModuleProps {
+  vehiclePresetId: VehiclePresetId;
+  launchRangeId: LaunchRangeId;
   simState: SimulationState;
   currentSample: TelemetryPoint;
   telemetry: TelemetryPoint[];
@@ -21,12 +34,17 @@ interface TelemetryStationModuleProps {
 }
 
 export const TelemetryStationModule: React.FC<TelemetryStationModuleProps> = ({
+  vehiclePresetId,
+  launchRangeId,
   simState,
   currentSample,
   telemetry,
   logs,
   onExportCsv,
 }) => {
+  const vehicle = getVehiclePreset(vehiclePresetId);
+  const range = getLaunchRange(launchRangeId);
+  const metEvents = getMetEventsForVehicle(vehiclePresetId);
   const [logFilter, setLogFilter] = useState<'ALL' | 'EVENT' | 'TELEMETRY' | 'WARNING'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -60,20 +78,29 @@ export const TelemetryStationModule: React.FC<TelemetryStationModuleProps> = ({
       JSON.stringify(
         {
           pkt_id: currentSample.packetId,
+          vehicle: vehicle.designation,
+          range: range.code,
           met_s: currentSample.timeSec,
-          phase: currentSample.phase,
-          simulated: true,
-          alt_m: currentSample.altitudeM,
-          vel_ms: currentSample.verticalVelocityMs,
-          env: {
-            temp_c: currentSample.temperatureC,
-            press_hpa: currentSample.pressureHpa,
-            hum_pct: currentSample.humidityPct,
-            aqi: currentSample.airQualityAqi,
-            uv_idx: currentSample.uvIndex,
-            accel_g: currentSample.accelerationG,
+          stage: currentSample.stageActive,
+          layer: currentSample.atmosphereLayer,
+          alt_km: currentSample.altitudeKm,
+          mach: currentSample.machNumber,
+          q_kpa: currentSample.dynamicPressureKpa,
+          lpsc_propulsion: {
+            pc_raw_bar: currentSample.chamberPressureBar,
+            pc_kalman_bar: currentSample.chamberPressureKalmanBar,
+            tt_kalman_k: currentSample.nozzleThroatTempKalmanK,
+            axial_g: currentSample.accelerationG,
+            lateral_g: currentSample.lateralG,
+            roll_deg_s: currentSample.rollRateKalmanDegS,
           },
-          rf: {
+          upper_atmosphere: {
+            temp_c: currentSample.temperatureC,
+            neutral_rho_kgm3: Number(currentSample.neutralDensityKgM3.toExponential(2)),
+            electron_ne_cm3: currentSample.electronDensityCm3,
+          },
+          rf_link: {
+            station: range.code,
             band: '2.24 GHz S-Band',
             rssi_dbm: currentSample.rssiDbm,
             snr_db: currentSample.snrDb,
@@ -83,7 +110,7 @@ export const TelemetryStationModule: React.FC<TelemetryStationModuleProps> = ({
         null,
         2
       ),
-    [currentSample]
+    [currentSample, vehicle.designation, range.code]
   );
 
   const rfChartData = telemetry.length > 0 ? telemetry.slice(-60) : [currentSample];
@@ -271,27 +298,27 @@ export const TelemetryStationModule: React.FC<TelemetryStationModuleProps> = ({
         </div>
       </div>
 
-      {/* Mission Phase Event Strip */}
+      {/* MET Event Ground Station Checkpoints */}
       <div className="aero-panel rounded-xl p-5 space-y-3">
         <h3 className="font-display text-base font-semibold text-slate-100">
-          Ground Station Mission Timeline Checkpoints
+          {range.code} Ground Station MET Event Checkpoints ({vehicle.designation})
         </h3>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs font-mono">
-          {FLIGHT_PHASES.map((p) => {
-            const reached = currentSample.timeSec >= p.startSec;
+          {metEvents.map((evt) => {
+            const reached = currentSample.timeSec >= evt.timeSec;
             return (
               <div
-                key={p.id}
+                key={evt.id}
                 className={`p-2.5 rounded-lg border ${
                   reached
                     ? 'bg-slate-900/90 border-cyan-500/40 text-slate-100'
                     : 'bg-slate-950/60 border-slate-800 text-slate-500'
                 }`}
               >
-                <div className="text-[11px] text-cyan-400">T+{p.startSec}s</div>
-                <div className="font-sans font-semibold mt-0.5 truncate">{p.shortLabel}</div>
+                <div className="text-[11px] text-cyan-400">{evt.code}</div>
+                <div className="font-sans font-semibold mt-0.5 truncate">{evt.label}</div>
                 <div className="text-[10px] text-slate-400 mt-0.5">
-                  {reached ? 'Received' : 'Pending'}
+                  {reached ? 'Confirmed' : 'Armed'}
                 </div>
               </div>
             );

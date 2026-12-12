@@ -18,17 +18,21 @@ import {
   X,
 } from 'lucide-react';
 import {
-  MISSION_DURATION_SEC,
   createDefaultSensorConfigs,
+  createInitialFilterState,
   createSeededMissions,
   formatMissionTime,
   generateCompleteMissionTelemetry,
   generateTelemetrySample,
-  getPhaseDefinition,
+  getLaunchRange,
+  getMetEventsForVehicle,
+  getVehiclePreset,
+  SignalFilterState,
 } from './data/atmosphereModel';
 import {
   AIAnalysisResult,
-  FlightPhaseId,
+  AnomalyMode,
+  LaunchRangeId,
   MissionRecord,
   ModuleId,
   SensorId,
@@ -36,6 +40,7 @@ import {
   SimulationState,
   TelemetryLogEntry,
   TelemetryPoint,
+  VehiclePresetId,
 } from './types/mission';
 import { MissionDashboardModule } from './modules/MissionDashboardModule';
 import { Rocket3DModule } from './modules/Rocket3DModule';
@@ -49,7 +54,7 @@ import { MissionStorageModule } from './modules/MissionStorageModule';
 import { ReportGeneratorModule } from './modules/ReportGeneratorModule';
 import { KnowledgeCenterModule } from './modules/KnowledgeCenterModule';
 
-const STORAGE_KEY = 'aerosense_ai_missions_v1';
+const STORAGE_KEY = 'aerosense_rohini_lpsc_missions_v2';
 
 interface NavItem {
   id: ModuleId;
@@ -60,15 +65,15 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', index: '01', label: 'Mission Control', icon: Gauge },
-  { id: 'rocket3d', index: '02', label: '3D Rocket Model', icon: Box },
-  { id: 'sensors', index: '03', label: 'Sensor Payload', icon: Thermometer },
-  { id: 'simulation', index: '04', label: 'Flight Simulation', icon: Rocket },
-  { id: 'analysis', index: '05', label: 'Atmospheric Analysis', icon: BarChart3 },
-  { id: 'ai', index: '06', label: 'AI Interpretation', icon: Sparkles },
+  { id: 'rocket3d', index: '02', label: '3D Rohini Model', icon: Box },
+  { id: 'sensors', index: '03', label: 'LPSC Transducers', icon: Thermometer },
+  { id: 'simulation', index: '04', label: 'Flight Dynamics', icon: Rocket },
+  { id: 'analysis', index: '05', label: 'Upper Atmosphere', icon: BarChart3 },
+  { id: 'ai', index: '06', label: 'AI Flight Officer', icon: Sparkles },
   { id: 'payload', index: '07', label: 'Payload Config', icon: Cpu },
-  { id: 'telemetry', index: '08', label: 'Ground Station', icon: Radio },
-  { id: 'storage', index: '09', label: 'Mission Storage', icon: Database },
-  { id: 'reports', index: '10', label: 'Scientific Report', icon: FileText },
+  { id: 'telemetry', index: '08', label: 'Range Telemetry', icon: Radio },
+  { id: 'storage', index: '09', label: 'Mission Archive', icon: Database },
+  { id: 'reports', index: '10', label: 'Post-Flight Report', icon: FileText },
   { id: 'knowledge', index: '11', label: 'Knowledge Center', icon: BookOpen },
 ];
 
@@ -77,37 +82,43 @@ function loadInitialMissions(): MissionRecord[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as MissionRecord[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].vehiclePresetId) {
         return parsed;
       }
     }
   } catch {
-    // Fallback to seeded demonstration missions
+    // Fallback to fresh Rohini seeded missions
   }
   return createSeededMissions();
 }
 
-function buildLogsFromTelemetry(points: TelemetryPoint[]): TelemetryLogEntry[] {
+function buildLogsFromTelemetry(
+  points: TelemetryPoint[],
+  vehicleId: VehiclePresetId
+): TelemetryLogEntry[] {
   const entries: TelemetryLogEntry[] = [];
-  let prevPhase: FlightPhaseId | null = null;
+  const metEvents = getMetEventsForVehicle(vehicleId);
+  const triggeredIds = new Set<string>();
+
   points.forEach((pt, idx) => {
-    const phaseChanged = prevPhase !== pt.phase;
-    prevPhase = pt.phase;
-    if (phaseChanged) {
-      const def = getPhaseDefinition(pt.phase);
-      entries.push({
-        id: `evt-${pt.packetId}-${idx}`,
-        packetId: pt.packetId,
-        timestamp: new Date().toISOString(),
-        missionTimeSec: pt.timeSec,
-        phase: pt.phase,
-        level: 'EVENT',
-        message: `Entered phase: ${def.label}`,
-        payloadSummary: `Alt ${pt.altitudeKm.toFixed(2)} km`,
-        rssiDbm: pt.rssiDbm,
-        snrDb: pt.snrDb,
-      });
-    }
+    metEvents.forEach((evt) => {
+      if (!triggeredIds.has(evt.id) && pt.timeSec >= evt.timeSec) {
+        triggeredIds.add(evt.id);
+        entries.push({
+          id: `met-${evt.id}-${pt.packetId}`,
+          packetId: pt.packetId,
+          timestamp: new Date().toISOString(),
+          missionTimeSec: pt.timeSec,
+          phase: pt.phase,
+          level: 'EVENT',
+          message: `MET ${evt.label} confirmed (${evt.subsystem})`,
+          payloadSummary: `Alt ${pt.altitudeKm.toFixed(1)} km · M ${pt.machNumber.toFixed(2)}`,
+          rssiDbm: pt.rssiDbm,
+          snrDb: pt.snrDb,
+        });
+      }
+    });
+
     if (pt.anomalyFlag) {
       entries.push({
         id: `warn-${pt.packetId}-${idx}`,
@@ -117,11 +128,11 @@ function buildLogsFromTelemetry(points: TelemetryPoint[]): TelemetryLogEntry[] {
         phase: pt.phase,
         level: 'WARNING',
         message: pt.anomalyFlag,
-        payloadSummary: `Temp ${pt.temperatureC ?? 'N/A'}°C · Hum ${pt.humidityPct ?? 'N/A'}%`,
+        payloadSummary: `Pc ${pt.chamberPressureBar} bar · Tt ${pt.nozzleThroatTempK} K · Lat ${pt.lateralG} G`,
         rssiDbm: pt.rssiDbm,
         snrDb: pt.snrDb,
       });
-    } else if (idx % 3 === 0 || idx === points.length - 1) {
+    } else if (idx % 4 === 0 || idx === points.length - 1) {
       entries.push({
         id: `tel-${pt.packetId}-${idx}`,
         packetId: pt.packetId,
@@ -129,8 +140,8 @@ function buildLogsFromTelemetry(points: TelemetryPoint[]): TelemetryLogEntry[] {
         missionTimeSec: pt.timeSec,
         phase: pt.phase,
         level: 'TELEMETRY',
-        message: `Simulated atmospheric frame decoded (CRC-16 OK)`,
-        payloadSummary: `Alt ${pt.altitudeKm.toFixed(2)} km · T ${pt.temperatureC?.toFixed(1) ?? '—'}°C · P ${pt.pressureHpa?.toFixed(1) ?? '—'} hPa`,
+        message: `LPSC frame decoded (${pt.stageActive} · ${pt.atmosphereLayer})`,
+        payloadSummary: `Alt ${pt.altitudeKm.toFixed(1)} km · Pc ${pt.chamberPressureKalmanBar.toFixed(1)} bar · Q ${pt.dynamicPressureKpa.toFixed(1)} kPa`,
         rssiDbm: pt.rssiDbm,
         snrDb: pt.snrDb,
       });
@@ -152,20 +163,28 @@ function downloadFile(content: string, filename: string, mimeType: string) {
 function telemetryToCsv(points: TelemetryPoint[]): string {
   const headers = [
     'packet_id',
-    'mission_time_s',
-    'phase',
-    'altitude_m',
+    'met_s',
+    'stage_active',
+    'atmosphere_layer',
     'altitude_km',
+    'nominal_altitude_km',
     'downrange_km',
-    'vertical_velocity_ms',
+    'mach_number',
+    'dynamic_pressure_kpa',
+    'pc_raw_bar',
+    'pc_kalman_bar',
+    'pc_ema_bar',
+    'throat_temp_raw_k',
+    'throat_temp_kalman_k',
+    'axial_g',
+    'lateral_g',
+    'roll_rate_deg_s',
+    'neutral_density_kg_m3',
+    'electron_density_cm3',
     'temperature_c',
     'pressure_hpa',
     'humidity_pct',
-    'air_quality_aqi',
-    'pm25_ug_m3',
     'uv_index',
-    'uv_wm2',
-    'acceleration_g',
     'rssi_dbm',
     'snr_db',
   ];
@@ -173,19 +192,27 @@ function telemetryToCsv(points: TelemetryPoint[]): string {
     [
       p.packetId,
       p.timeSec,
-      p.phase,
-      p.altitudeM,
+      p.stageActive,
+      p.atmosphereLayer,
       p.altitudeKm,
+      p.nominalAltitudeKm,
       p.downrangeKm,
-      p.verticalVelocityMs,
+      p.machNumber,
+      p.dynamicPressureKpa,
+      p.chamberPressureBar,
+      p.chamberPressureKalmanBar,
+      p.chamberPressureEmaBar,
+      p.nozzleThroatTempK,
+      p.nozzleThroatTempKalmanK,
+      p.accelerationG ?? '',
+      p.lateralG,
+      p.rollRateDegS,
+      p.neutralDensityKgM3.toExponential(3),
+      p.electronDensityCm3,
       p.temperatureC ?? '',
       p.pressureHpa ?? '',
       p.humidityPct ?? '',
-      p.airQualityAqi ?? '',
-      p.pm25UgM3 ?? '',
       p.uvIndex ?? '',
-      p.uvWm2 ?? '',
-      p.accelerationG ?? '',
       p.rssiDbm,
       p.snrDb,
     ].join(',')
@@ -200,36 +227,59 @@ export default function App() {
   const [missions, setMissions] = useState<MissionRecord[]>(() => loadInitialMissions());
   const initialMission = missions[0];
 
+  const [vehiclePresetId, setVehiclePresetId] = useState<VehiclePresetId>(
+    initialMission?.vehiclePresetId ?? 'rh-560-mk3'
+  );
+  const [launchRangeId, setLaunchRangeId] = useState<LaunchRangeId>(
+    initialMission?.launchRangeId ?? 'sdsc-shar'
+  );
+  const [anomalyMode, setAnomalyMode] = useState<AnomalyMode>(
+    initialMission?.anomalyMode ?? 'none'
+  );
+
   const [activeMissionId, setActiveMissionId] = useState<string>(
-    initialMission?.id ?? 'AEROSENSE-M01'
+    initialMission?.id ?? 'SHAR-RH560-01'
   );
   const [missionName, setMissionName] = useState<string>(
-    initialMission?.missionName ?? 'AEROSENSE-1 Baseline Stratospheric Profile'
+    initialMission?.missionName ?? 'RH-560 Mk-III Thermosphere Ionospheric Profile (SDSC SHAR)'
   );
   const [sensorConfigs, setSensorConfigs] = useState<Record<SensorId, SensorRuntimeConfig>>(
     () => initialMission?.sensorConfigs ?? createDefaultSensorConfigs()
   );
   const [telemetry, setTelemetry] = useState<TelemetryPoint[]>(
-    () => initialMission?.telemetry ?? generateCompleteMissionTelemetry()
+    () =>
+      initialMission?.telemetry ??
+      generateCompleteMissionTelemetry(
+        createDefaultSensorConfigs(),
+        'none',
+        3,
+        'rh-560-mk3',
+        'sdsc-shar'
+      )
   );
   const [logs, setLogs] = useState<TelemetryLogEntry[]>(() =>
-    buildLogsFromTelemetry(initialMission?.telemetry ?? [])
+    buildLogsFromTelemetry(
+      initialMission?.telemetry ?? [],
+      initialMission?.vehiclePresetId ?? 'rh-560-mk3'
+    )
   );
   const [simState, setSimState] = useState<SimulationState>('completed');
-  const [missionTimeSec, setMissionTimeSec] = useState<number>(MISSION_DURATION_SEC);
-  const [simSpeed, setSimSpeed] = useState<number>(5);
-  const [anomalyInjected, setAnomalyInjected] = useState<boolean>(
-    initialMission?.anomalyInjected ?? false
+  const [missionTimeSec, setMissionTimeSec] = useState<number>(
+    initialMission?.durationSec ?? getVehiclePreset('rh-560-mk3').missionDurationSec
   );
+  const [simSpeed, setSimSpeed] = useState<number>(5);
   const [aiResult, setAiResult] = useState<AIAnalysisResult | null>(
     initialMission?.aiSummary ?? null
   );
   const [lastSavedMessage, setLastSavedMessage] = useState<string | null>(null);
 
   const packetCounterRef = useRef<number>(1001 + telemetry.length);
-  const lastPhaseRef = useRef<FlightPhaseId>('completed');
+  const filterStateRef = useRef<SignalFilterState>(createInitialFilterState());
+  const triggeredEventsRef = useRef<Set<string>>(new Set());
 
-  // Persist missions to localStorage whenever missions list updates
+  const vehicle = getVehiclePreset(vehiclePresetId);
+  const range = getLaunchRange(launchRangeId);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(missions));
@@ -242,44 +292,96 @@ export default function App() {
     if (telemetry.length > 0) {
       return telemetry[telemetry.length - 1];
     }
-    return generateTelemetrySample(0, 1001, sensorConfigs, anomalyInjected);
-  }, [telemetry, sensorConfigs, anomalyInjected]);
+    return generateTelemetrySample(
+      0,
+      1001,
+      sensorConfigs,
+      anomalyMode,
+      vehiclePresetId,
+      launchRangeId
+    );
+  }, [telemetry, sensorConfigs, anomalyMode, vehiclePresetId, launchRangeId]);
+
+  const regenerateProfile = useCallback(
+    (
+      nextVehicleId: VehiclePresetId,
+      nextRangeId: LaunchRangeId,
+      nextAnomaly: AnomalyMode
+    ) => {
+      const v = getVehiclePreset(nextVehicleId);
+      const r = getLaunchRange(nextRangeId);
+      const full = generateCompleteMissionTelemetry(
+        sensorConfigs,
+        nextAnomaly,
+        v.missionDurationSec > 400 ? 3 : 2,
+        nextVehicleId,
+        nextRangeId
+      );
+      setVehiclePresetId(nextVehicleId);
+      setLaunchRangeId(nextRangeId);
+      setAnomalyMode(nextAnomaly);
+      setTelemetry(full);
+      setLogs(buildLogsFromTelemetry(full, nextVehicleId));
+      setMissionTimeSec(v.missionDurationSec);
+      setSimState('completed');
+      setAiResult(null);
+      setLastSavedMessage(null);
+      setMissionName(
+        nextAnomaly === 'none'
+          ? `${v.designation} Nominal Aeronomy Profile (${r.code})`
+          : `${v.designation} ${nextAnomaly.replace('_', ' ')} Test (${r.code})`
+      );
+      setActiveMissionId(
+        `${r.code.replace(' ', '')}-${v.designation.replace(/\s+/g, '')}-${String(missions.length + 1).padStart(2, '0')}`
+      );
+    },
+    [sensorConfigs, missions.length]
+  );
 
   // Live simulation loop when running
   useEffect(() => {
     if (simState !== 'running') return;
 
-    const tickMs = 250;
+    const tickMs = 220;
+    const dur = vehicle.missionDurationSec;
+    const metEvents = getMetEventsForVehicle(vehiclePresetId);
+
     const timer = window.setInterval(() => {
       setMissionTimeSec((prevTime) => {
-        const nextTime = Math.min(MISSION_DURATION_SEC, Number((prevTime + 0.5 * simSpeed).toFixed(1)));
+        const step = Number((0.6 * simSpeed).toFixed(1));
+        const nextTime = Math.min(dur, Number((prevTime + step).toFixed(1)));
         const nextPacketId = packetCounterRef.current++;
         const sample = generateTelemetrySample(
           nextTime,
           nextPacketId,
           sensorConfigs,
-          anomalyInjected
+          anomalyMode,
+          vehiclePresetId,
+          launchRangeId,
+          filterStateRef.current
         );
 
         setTelemetry((prev) => [...prev, sample]);
 
         const newEntries: TelemetryLogEntry[] = [];
-        if (lastPhaseRef.current !== sample.phase) {
-          lastPhaseRef.current = sample.phase;
-          const phaseDef = getPhaseDefinition(sample.phase);
-          newEntries.push({
-            id: `evt-${nextPacketId}`,
-            packetId: nextPacketId,
-            timestamp: new Date().toISOString(),
-            missionTimeSec: sample.timeSec,
-            phase: sample.phase,
-            level: 'EVENT',
-            message: `Entered phase: ${phaseDef.label}`,
-            payloadSummary: `Alt ${sample.altitudeKm.toFixed(2)} km`,
-            rssiDbm: sample.rssiDbm,
-            snrDb: sample.snrDb,
-          });
-        }
+        metEvents.forEach((evt) => {
+          if (!triggeredEventsRef.current.has(evt.id) && sample.timeSec >= evt.timeSec) {
+            triggeredEventsRef.current.add(evt.id);
+            newEntries.push({
+              id: `met-${evt.id}-${nextPacketId}`,
+              packetId: nextPacketId,
+              timestamp: new Date().toISOString(),
+              missionTimeSec: sample.timeSec,
+              phase: sample.phase,
+              level: 'EVENT',
+              message: `MET ${evt.label} confirmed (${evt.subsystem})`,
+              payloadSummary: `Alt ${sample.altitudeKm.toFixed(1)} km · M ${sample.machNumber.toFixed(2)}`,
+              rssiDbm: sample.rssiDbm,
+              snrDb: sample.snrDb,
+            });
+          }
+        });
+
         if (sample.anomalyFlag) {
           newEntries.push({
             id: `warn-${nextPacketId}`,
@@ -289,7 +391,7 @@ export default function App() {
             phase: sample.phase,
             level: 'WARNING',
             message: sample.anomalyFlag,
-            payloadSummary: `Temp ${sample.temperatureC ?? 'N/A'}°C`,
+            payloadSummary: `Pc ${sample.chamberPressureBar} bar · Tt ${sample.nozzleThroatTempK} K`,
             rssiDbm: sample.rssiDbm,
             snrDb: sample.snrDb,
           });
@@ -301,16 +403,16 @@ export default function App() {
             missionTimeSec: sample.timeSec,
             phase: sample.phase,
             level: 'TELEMETRY',
-            message: 'Simulated packet decoded (CRC-16 OK)',
-            payloadSummary: `Alt ${sample.altitudeKm.toFixed(2)} km · T ${sample.temperatureC?.toFixed(1) ?? '—'}°C · P ${sample.pressureHpa?.toFixed(1) ?? '—'} hPa`,
+            message: `LPSC packet decoded (${sample.stageActive})`,
+            payloadSummary: `Alt ${sample.altitudeKm.toFixed(1)} km · Pc ${sample.chamberPressureKalmanBar.toFixed(1)} bar · Q ${sample.dynamicPressureKpa.toFixed(1)} kPa`,
             rssiDbm: sample.rssiDbm,
             snrDb: sample.snrDb,
           });
         }
 
-        setLogs((prev) => [...newEntries, ...prev].slice(0, 220));
+        setLogs((prev) => [...newEntries, ...prev].slice(0, 240));
 
-        if (nextTime >= MISSION_DURATION_SEC) {
+        if (nextTime >= dur) {
           setSimState('completed');
         }
         return nextTime;
@@ -318,73 +420,90 @@ export default function App() {
     }, tickMs);
 
     return () => window.clearInterval(timer);
-  }, [simState, simSpeed, sensorConfigs, anomalyInjected]);
+  }, [simState, simSpeed, sensorConfigs, anomalyMode, vehiclePresetId, launchRangeId, vehicle.missionDurationSec]);
 
   const handleStartSimulation = useCallback(() => {
     packetCounterRef.current = 2001;
-    lastPhaseRef.current = 'pre-launch';
-    const firstSample = generateTelemetrySample(0, 2000, sensorConfigs, anomalyInjected);
+    filterStateRef.current = createInitialFilterState();
+    triggeredEventsRef.current = new Set();
+    const firstSample = generateTelemetrySample(
+      0,
+      2000,
+      sensorConfigs,
+      anomalyMode,
+      vehiclePresetId,
+      launchRangeId,
+      filterStateRef.current
+    );
     setMissionTimeSec(0);
     setTelemetry([firstSample]);
-    setLogs(buildLogsFromTelemetry([firstSample]));
+    setLogs(buildLogsFromTelemetry([firstSample], vehiclePresetId));
     setAiResult(null);
     setLastSavedMessage(null);
-    setMissionName(`AEROSENSE Live Simulated Run #${missions.length + 1}`);
-    setActiveMissionId(`AEROSENSE-M${String(missions.length + 1).padStart(2, '0')}`);
+    setMissionName(`${vehicle.designation} Live Flight (${range.code})`);
+    setActiveMissionId(
+      `${range.code.replace(' ', '')}-${vehicle.designation.replace(/\s+/g, '')}-${String(missions.length + 1).padStart(2, '0')}`
+    );
     setSimState('running');
-  }, [sensorConfigs, anomalyInjected, missions.length]);
+  }, [sensorConfigs, anomalyMode, vehiclePresetId, launchRangeId, vehicle.designation, range.code, missions.length]);
 
   const handlePauseSimulation = useCallback(() => {
     setSimState('paused');
   }, []);
 
   const handleResumeSimulation = useCallback(() => {
-    if (missionTimeSec >= MISSION_DURATION_SEC) {
+    if (missionTimeSec >= vehicle.missionDurationSec) {
       handleStartSimulation();
       return;
     }
     setSimState('running');
-  }, [missionTimeSec, handleStartSimulation]);
+  }, [missionTimeSec, vehicle.missionDurationSec, handleStartSimulation]);
 
   const handleResetSimulation = useCallback(() => {
     packetCounterRef.current = 2001;
-    lastPhaseRef.current = 'pre-launch';
-    const padSample = generateTelemetrySample(0, 2000, sensorConfigs, anomalyInjected);
+    filterStateRef.current = createInitialFilterState();
+    triggeredEventsRef.current = new Set();
+    const padSample = generateTelemetrySample(
+      0,
+      2000,
+      sensorConfigs,
+      anomalyMode,
+      vehiclePresetId,
+      launchRangeId,
+      filterStateRef.current
+    );
     setSimState('idle');
     setMissionTimeSec(0);
     setTelemetry([padSample]);
-    setLogs(buildLogsFromTelemetry([padSample]));
+    setLogs(buildLogsFromTelemetry([padSample], vehiclePresetId));
     setAiResult(null);
     setLastSavedMessage(null);
-  }, [sensorConfigs, anomalyInjected]);
+  }, [sensorConfigs, anomalyMode, vehiclePresetId, launchRangeId]);
 
   const handleLoadFullInstant = useCallback(() => {
-    const full = generateCompleteMissionTelemetry(sensorConfigs, anomalyInjected, 2);
-    setTelemetry(full);
-    setLogs(buildLogsFromTelemetry(full));
-    setMissionTimeSec(MISSION_DURATION_SEC);
-    setSimState('completed');
-    setAiResult(null);
-    setMissionName(
-      anomalyInjected
-        ? `AEROSENSE Simulated Anomaly Run #${missions.length + 1}`
-        : `AEROSENSE Complete Profile Run #${missions.length + 1}`
-    );
-    setActiveMissionId(`AEROSENSE-M${String(missions.length + 1).padStart(2, '0')}`);
-    setLastSavedMessage(null);
-  }, [sensorConfigs, anomalyInjected, missions.length]);
+    regenerateProfile(vehiclePresetId, launchRangeId, anomalyMode);
+  }, [regenerateProfile, vehiclePresetId, launchRangeId, anomalyMode]);
 
-  const handleRunAnomalyDemo = useCallback(() => {
-    const fullAnomaly = generateCompleteMissionTelemetry(sensorConfigs, true, 2);
-    setAnomalyInjected(true);
-    setTelemetry(fullAnomaly);
-    setLogs(buildLogsFromTelemetry(fullAnomaly));
-    setMissionTimeSec(MISSION_DURATION_SEC);
-    setSimState('completed');
-    setAiResult(null);
-    setMissionName('AEROSENSE Tropopause Anomaly Test Flight');
-    setActiveMissionId(`AEROSENSE-ANOM-${String(missions.length + 1).padStart(2, '0')}`);
-  }, [sensorConfigs, missions.length]);
+  const handleSelectVehicle = useCallback(
+    (nextId: VehiclePresetId) => {
+      regenerateProfile(nextId, launchRangeId, anomalyMode);
+    },
+    [regenerateProfile, launchRangeId, anomalyMode]
+  );
+
+  const handleSelectRange = useCallback(
+    (nextRange: LaunchRangeId) => {
+      regenerateProfile(vehiclePresetId, nextRange, anomalyMode);
+    },
+    [regenerateProfile, vehiclePresetId, anomalyMode]
+  );
+
+  const handleSelectAnomalyMode = useCallback(
+    (nextMode: AnomalyMode) => {
+      regenerateProfile(vehiclePresetId, launchRangeId, nextMode);
+    },
+    [regenerateProfile, vehiclePresetId, launchRangeId]
+  );
 
   const handleToggleSensor = useCallback((id: SensorId) => {
     setSensorConfigs((prev) => ({
@@ -429,7 +548,7 @@ export default function App() {
   const handleSaveMission = useCallback(
     (customName?: string) => {
       const idNum = missions.length + 1;
-      const newId = `AEROSENSE-M${String(idNum).padStart(2, '0')}`;
+      const newId = `${range.code.replace(' ', '')}-${vehicle.designation.replace(/\s+/g, '')}-${String(idNum).padStart(2, '0')}`;
       const validTemps = telemetry
         .map((p) => p.temperatureC)
         .filter((v): v is number => v !== null);
@@ -441,19 +560,27 @@ export default function App() {
 
       const record: MissionRecord = {
         id: newId,
-        missionName: customName || missionName || `AEROSENSE Mission ${idNum}`,
+        missionName: customName || missionName || `${vehicle.designation} Mission ${idNum}`,
+        vehiclePresetId,
+        launchRangeId,
         dateIso: new Date().toISOString(),
         durationSec: Math.round(missionTimeSec),
         maxAltitudeM: Math.max(...telemetry.map((p) => p.altitudeM), 0),
+        peakMach: Math.max(...telemetry.map((p) => p.machNumber), 0),
+        peakQMaxKpa: Math.max(...telemetry.map((p) => p.dynamicPressureKpa), 0),
+        peakPcBar: Math.max(...telemetry.map((p) => p.chamberPressureBar), 0),
         minTemperatureC: validTemps.length ? Math.min(...validTemps) : 0,
         minPressureHpa: validPress.length ? Math.min(...validPress) : 0,
         maxUvIndex: validUv.length ? Math.max(...validUv) : 0,
         packetsReceived: telemetry.length,
         activeSensorCount: activeCount,
         totalSensorCount: 7,
-        dataCollectionStatus: activeCount === 7 && missionTimeSec >= 280 ? 'Complete' : 'Partial',
-        completionStatus: missionTimeSec >= 285 ? 'Mission Completed' : 'Partial Run',
-        anomalyInjected,
+        dataCollectionStatus:
+          activeCount === 7 && missionTimeSec >= vehicle.splashdownSec ? 'Complete' : 'Partial',
+        completionStatus:
+          missionTimeSec >= vehicle.splashdownSec ? 'Mission Completed' : 'Partial Run',
+        anomalyMode,
+        anomalyInjected: anomalyMode !== 'none',
         sensorConfigs,
         telemetry,
         aiSummary: aiResult,
@@ -462,22 +589,42 @@ export default function App() {
       setMissions((prev) => [record, ...prev]);
       setActiveMissionId(newId);
       setMissionName(record.missionName);
-      setLastSavedMessage(`Saved "${record.missionName}" as ${newId} in Mission Data Storage.`);
+      setLastSavedMessage(`Archived "${record.missionName}" as ${newId} in Mission Archive.`);
     },
-    [missions.length, telemetry, sensorConfigs, missionName, missionTimeSec, anomalyInjected, aiResult]
+    [
+      missions.length,
+      range.code,
+      vehicle.designation,
+      vehicle.splashdownSec,
+      telemetry,
+      sensorConfigs,
+      missionName,
+      vehiclePresetId,
+      launchRangeId,
+      missionTimeSec,
+      anomalyMode,
+      aiResult,
+    ]
   );
 
   const handleLoadMission = useCallback((record: MissionRecord) => {
+    const vId = record.vehiclePresetId ?? 'rh-560-mk3';
+    const rId = record.launchRangeId ?? 'sdsc-shar';
+    const aMode = record.anomalyMode ?? 'none';
+    setVehiclePresetId(vId);
+    setLaunchRangeId(rId);
+    setAnomalyMode(aMode);
     setActiveMissionId(record.id);
     setMissionName(record.missionName);
     setSensorConfigs(record.sensorConfigs);
     setTelemetry(record.telemetry);
-    setLogs(buildLogsFromTelemetry(record.telemetry));
+    setLogs(buildLogsFromTelemetry(record.telemetry, vId));
     setMissionTimeSec(record.durationSec);
-    setSimState(record.durationSec >= 285 ? 'completed' : 'paused');
-    setAnomalyInjected(record.anomalyInjected);
+    setSimState(
+      record.durationSec >= getVehiclePreset(vId).splashdownSec ? 'completed' : 'paused'
+    );
     setAiResult(record.aiSummary ?? null);
-    setLastSavedMessage(`Loaded mission ${record.id} (${record.missionName}) into workspace.`);
+    setLastSavedMessage(`Loaded mission ${record.id} (${record.missionName}) into workbench.`);
   }, []);
 
   const handleDeleteMission = useCallback((id: string) => {
@@ -487,7 +634,7 @@ export default function App() {
   const handleExportCurrentCsv = useCallback(() => {
     downloadFile(
       telemetryToCsv(telemetry),
-      `${activeMissionId.toLowerCase()}_telemetry.csv`,
+      `${activeMissionId.toLowerCase()}_lpsc_telemetry.csv`,
       'text/csv;charset=utf-8'
     );
   }, [telemetry, activeMissionId]);
@@ -498,6 +645,9 @@ export default function App() {
         {
           missionId: activeMissionId,
           missionName,
+          vehiclePreset: vehicle,
+          launchRange: range,
+          anomalyMode,
           simulated: true,
           exportedAt: new Date().toISOString(),
           sensorConfigs,
@@ -510,7 +660,7 @@ export default function App() {
       `${activeMissionId.toLowerCase()}_mission.json`,
       'application/json'
     );
-  }, [activeMissionId, missionName, sensorConfigs, telemetry, aiResult]);
+  }, [activeMissionId, missionName, vehicle, range, anomalyMode, sensorConfigs, telemetry, aiResult]);
 
   const handleExportMissionJson = useCallback((mission: MissionRecord) => {
     downloadFile(
@@ -528,8 +678,6 @@ export default function App() {
     );
   }, []);
 
-  const phaseDef = getPhaseDefinition(currentSample.phase);
-
   return (
     <div className="min-h-screen bg-[#060912] text-slate-100 flex">
       {/* Desktop Persistent Aerospace Navigation Sidebar */}
@@ -543,7 +691,7 @@ export default function App() {
               <h1 className="font-display text-base font-bold tracking-wide text-slate-50 truncate">
                 AEROSENSE AI
               </h1>
-              <p className="text-[11px] text-slate-400 truncate">Sounding Rocket Mission Lab</p>
+              <p className="text-[11px] text-slate-400 truncate">ISRO Rohini · LPSC Workbench</p>
             </div>
           </div>
         </div>
@@ -573,18 +721,19 @@ export default function App() {
 
         <div className="p-4 border-t border-slate-800/80 text-[11px] text-slate-400 space-y-1">
           <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>Sim Status</span>
-            <span className={simState === 'running' ? 'text-cyan-300' : 'text-slate-300'}>
-              {simState === 'running' ? '● Streaming' : simState === 'completed' ? 'Completed' : 'Standby'}
-            </span>
+            <span>Vehicle</span>
+            <span className="text-cyan-300 font-semibold">{vehicle.designation}</span>
           </div>
           <div className="flex items-center justify-between font-mono tabular-nums">
-            <span>Active ID</span>
-            <span className="text-slate-300">{activeMissionId}</span>
+            <span>Range</span>
+            <span className="text-orange-300">{range.code}</span>
           </div>
-          <p className="text-[10px] text-slate-500 pt-1 leading-snug">
-            Educational atmospheric simulation platform. All flight & sensor data simulated.
-          </p>
+          <div className="flex items-center justify-between font-mono tabular-nums">
+            <span>Link</span>
+            <span className={simState === 'running' ? 'text-emerald-300' : 'text-slate-300'}>
+              {simState === 'running' ? '● Live Telemetry' : simState === 'completed' ? 'Completed' : 'Standby'}
+            </span>
+          </div>
         </div>
       </aside>
 
@@ -654,12 +803,18 @@ export default function App() {
             </button>
             <div className="flex items-center gap-2 text-xs font-mono truncate">
               <Activity className="w-3.5 h-3.5 text-cyan-400 shrink-0 hidden sm:block" />
-              <span className="text-slate-100 font-semibold truncate">{missionName}</span>
+              <span className="text-slate-100 font-semibold truncate">{vehicle.designation}</span>
+              <span className="text-slate-600 hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-orange-300 hidden sm:inline whitespace-nowrap">
+                {range.code}
+              </span>
               <span className="text-slate-600 hidden md:inline" aria-hidden="true">
                 ·
               </span>
               <span className="text-cyan-300 hidden md:inline whitespace-nowrap">
-                {phaseDef.shortLabel}
+                {currentSample.stageActive}
               </span>
             </div>
           </div>
@@ -670,7 +825,10 @@ export default function App() {
                 MET <strong className="text-cyan-300">{formatMissionTime(missionTimeSec)}</strong>
               </span>
               <span className="text-slate-400">
-                ALT <strong className="text-slate-100">{currentSample.altitudeKm.toFixed(2)} km</strong>
+                ALT <strong className="text-slate-100">{currentSample.altitudeKm.toFixed(1)} km</strong>
+              </span>
+              <span className="text-slate-400 hidden xl:inline">
+                Pc <strong className="text-orange-300">{currentSample.chamberPressureKalmanBar.toFixed(1)} bar</strong>
               </span>
             </div>
 
@@ -690,7 +848,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                {simState === 'paused' ? 'Resume' : 'Run Mission'}
+                {simState === 'paused' ? 'Resume' : 'Launch Sim'}
               </button>
             )}
           </div>
@@ -701,6 +859,11 @@ export default function App() {
           {activeModule === 'dashboard' && (
             <MissionDashboardModule
               missionName={missionName}
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
+              anomalyMode={anomalyMode}
+              onSelectVehicle={handleSelectVehicle}
+              onSelectRange={handleSelectRange}
               simState={simState}
               missionTimeSec={missionTimeSec}
               simSpeed={simSpeed}
@@ -718,6 +881,7 @@ export default function App() {
 
           {activeModule === 'rocket3d' && (
             <Rocket3DModule
+              vehiclePresetId={vehiclePresetId}
               missionTimeSec={missionTimeSec}
               currentAltitudeKm={currentSample.altitudeKm}
               currentPhase={currentSample.phase}
@@ -731,6 +895,9 @@ export default function App() {
 
           {activeModule === 'sensors' && (
             <SensorPayloadModule
+              vehiclePresetId={vehiclePresetId}
+              anomalyMode={anomalyMode}
+              onSelectAnomalyMode={handleSelectAnomalyMode}
               currentSample={currentSample}
               telemetry={telemetry}
               sensorConfigs={sensorConfigs}
@@ -741,11 +908,15 @@ export default function App() {
 
           {activeModule === 'simulation' && (
             <FlightSimulationModule
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
+              anomalyMode={anomalyMode}
+              onSelectVehicle={handleSelectVehicle}
+              onSelectRange={handleSelectRange}
+              onSelectAnomalyMode={handleSelectAnomalyMode}
               simState={simState}
               missionTimeSec={missionTimeSec}
               simSpeed={simSpeed}
-              anomalyInjected={anomalyInjected}
-              onToggleAnomaly={() => setAnomalyInjected((v) => !v)}
               onSetSimSpeed={setSimSpeed}
               onStart={handleStartSimulation}
               onPause={handlePauseSimulation}
@@ -763,17 +934,21 @@ export default function App() {
             <AtmosphericAnalysisModule
               telemetry={telemetry}
               activeMissionLabel={activeMissionId}
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
             />
           )}
 
           {activeModule === 'ai' && (
             <AIAnalysisModule
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
               telemetry={telemetry}
               missionName={missionName}
               aiResult={aiResult}
               onAiResultChange={setAiResult}
-              anomalyInjected={anomalyInjected}
-              onRunAnomalyDemo={handleRunAnomalyDemo}
+              anomalyMode={anomalyMode}
+              onRunAnomalyDemo={handleSelectAnomalyMode}
             />
           )}
 
@@ -788,6 +963,8 @@ export default function App() {
 
           {activeModule === 'telemetry' && (
             <TelemetryStationModule
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
               simState={simState}
               currentSample={currentSample}
               telemetry={telemetry}
@@ -811,6 +988,9 @@ export default function App() {
 
           {activeModule === 'reports' && (
             <ReportGeneratorModule
+              vehiclePresetId={vehiclePresetId}
+              launchRangeId={launchRangeId}
+              anomalyMode={anomalyMode}
               missionName={missionName}
               missionId={activeMissionId}
               telemetry={telemetry}

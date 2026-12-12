@@ -11,6 +11,16 @@ export type ModuleId =
   | 'reports'
   | 'knowledge';
 
+export type VehiclePresetId = 'rh-300-mk2' | 'rh-560-mk3';
+
+export type LaunchRangeId = 'terls-thumba' | 'sdsc-shar';
+
+export type AnomalyMode =
+  | 'none'
+  | 'chamber_oscillation'
+  | 'thermocouple_drift'
+  | 'fin_roll_coupling';
+
 export type FlightPhaseId =
   | 'pre-launch'
   | 'ascent'
@@ -19,6 +29,12 @@ export type FlightPhaseId =
   | 'descent'
   | 'recovery'
   | 'completed';
+
+export type AtmosphereLayerName =
+  | 'Troposphere'
+  | 'Stratosphere'
+  | 'Mesosphere'
+  | 'Thermosphere';
 
 export type SimulationState = 'idle' | 'running' | 'paused' | 'completed';
 
@@ -30,6 +46,58 @@ export type SensorId =
   | 'uvIntensity'
   | 'altitude'
   | 'acceleration';
+
+export interface VehiclePreset {
+  id: VehiclePresetId;
+  name: string;
+  designation: string;
+  agencyLineage: string;
+  stages: number;
+  apogeeTargetKm: number;
+  missionDurationSec: number;
+  boosterBurnSec: number;
+  stageSepSec: number;
+  sustainerIgnSec: number;
+  sustainerBurnEndSec: number;
+  noseConeEjectSec: number;
+  apogeeTimeSec: number;
+  splashdownSec: number;
+  propellantMassFraction: number;
+  specificImpulseSec: number;
+  nominalPeakPcBar: number;
+  sustainerPeakPcBar: number;
+  nominalPeakThroatTempK: number;
+  nominalQMaxKpa: number;
+  nominalMaxMach: number;
+  nominalMaxAxialG: number;
+  payloadCapacityKg: number;
+  diameterMm: number;
+  lengthM: number;
+  description: string;
+}
+
+export interface LaunchRangePreset {
+  id: LaunchRangeId;
+  code: string;
+  name: string;
+  location: string;
+  coordinates: string;
+  launchAzimuthDeg: number;
+  recoveryZone: string;
+  scientificFocus: string;
+  surfaceTempC: number;
+  surfaceHumidityPct: number;
+}
+
+export interface MetEventDefinition {
+  id: string;
+  code: string;
+  label: string;
+  timeSec: number;
+  nominalAltitudeKm: number;
+  subsystem: 'Propulsion' | 'Separation' | 'Payload' | 'Recovery';
+  detail: string;
+}
 
 export interface SensorSpec {
   id: SensorId;
@@ -60,10 +128,32 @@ export interface SensorRuntimeConfig {
 export interface TelemetryPoint {
   timeSec: number;
   phase: FlightPhaseId;
+  atmosphereLayer: AtmosphereLayerName;
+  stageActive: 'Pad' | 'Stage 1 Booster' | 'Coast / Sep' | 'Stage 2 Sustainer' | 'Ballistic Coast' | 'Re-entry / Recovery';
   altitudeM: number;
   altitudeKm: number;
+  nominalAltitudeKm: number;
   downrangeKm: number;
   verticalVelocityMs: number;
+  machNumber: number;
+  dynamicPressureKpa: number;
+  // LPSC Propulsion Transducer Channels (Raw + Signal Conditioned Kalman & EMA)
+  chamberPressureBar: number;
+  chamberPressureKalmanBar: number;
+  chamberPressureEmaBar: number;
+  nominalChamberPressureBar: number;
+  nozzleThroatTempK: number;
+  nozzleThroatTempKalmanK: number;
+  nozzleThroatTempEmaK: number;
+  lateralG: number;
+  rollRateDegS: number;
+  rollRateKalmanDegS: number;
+  // Upper-Atmosphere Profiling Channels (Troposphere -> Thermosphere)
+  neutralDensityKgM3: number;
+  neutralDensityLog10: number;
+  electronDensityCm3: number;
+  electronDensityLog10: number;
+  // Core Environmental Payload Channels
   temperatureC: number | null;
   pressureHpa: number | null;
   humidityPct: number | null;
@@ -121,6 +211,15 @@ export interface AIAnalysisResult {
   source: 'gemini' | 'statistical';
   generatedAt: string;
   modelLabel: string;
+  flightReadinessVerdict?: 'GO — Nominal Envelope' | 'CAUTION — Minor Deviation' | 'NO-GO / Review Required';
+  envelopeCompliance?: {
+    apogeeDeviationPct: number;
+    qMaxPeakKpa: number;
+    qMaxStatus: 'Nominal' | 'Elevated' | 'Exceeded';
+    pcPeakBar: number;
+    pcStatus: 'Nominal' | 'Oscillation Detected' | 'Under-Pressure';
+    throatThermalStatus: 'Nominal' | 'Drift Detected' | 'Thermal Margin Low';
+  };
   executiveSummary: string;
   temperatureTrendAnalysis: string;
   atmosphericVariationDetection: string;
@@ -138,9 +237,14 @@ export interface AIAnalysisResult {
 export interface MissionRecord {
   id: string;
   missionName: string;
+  vehiclePresetId: VehiclePresetId;
+  launchRangeId: LaunchRangeId;
   dateIso: string;
   durationSec: number;
   maxAltitudeM: number;
+  peakMach: number;
+  peakQMaxKpa: number;
+  peakPcBar: number;
   minTemperatureC: number;
   minPressureHpa: number;
   maxUvIndex: number;
@@ -149,6 +253,7 @@ export interface MissionRecord {
   totalSensorCount: number;
   dataCollectionStatus: 'Complete' | 'Partial' | 'Nominal';
   completionStatus: 'Mission Completed' | 'Recovered' | 'Partial Run';
+  anomalyMode: AnomalyMode;
   anomalyInjected: boolean;
   sensorConfigs: Record<SensorId, SensorRuntimeConfig>;
   telemetry: TelemetryPoint[];
