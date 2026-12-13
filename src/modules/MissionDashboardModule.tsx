@@ -20,6 +20,7 @@ import {
   FlaskConical,
   MapPin,
   OctagonAlert,
+  Orbit,
   Pause,
   Play,
   Radio,
@@ -337,7 +338,7 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
         <div className="pt-4 border-t border-slate-800/80 grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-mono text-slate-400 mr-1">Vehicle:</span>
-            {(['rh-300-mk2', 'rh-560-mk3'] as VehiclePresetId[]).map((id) => {
+            {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox-demo'] as VehiclePresetId[]).map((id) => {
               const p = VEHICLE_PRESETS[id];
               const active = id === vehiclePresetId;
               return (
@@ -881,10 +882,10 @@ export const MissionDashboardModule: React.FC<MissionDashboardModuleProps> = ({
           </h3>
           <div className="grid grid-cols-2 gap-2">
             {[
+              { id: 'level4' as ModuleId, label: 'L4 Launch Control', icon: Orbit },
               { id: 'vvlab' as ModuleId, label: 'V&V Propulsion Lab', icon: FlaskConical },
               { id: 'sensors' as ModuleId, label: 'LPSC Transducers', icon: Thermometer },
               { id: 'rocket3d' as ModuleId, label: '3D Rohini Model', icon: Box },
-              { id: 'telemetry' as ModuleId, label: 'Range Telemetry', icon: Radio },
             ].map((item) => {
               const Icon = item.icon;
               return (

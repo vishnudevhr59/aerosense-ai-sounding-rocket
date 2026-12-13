@@ -73,6 +73,35 @@ export const VEHICLE_PRESETS: Record<VehiclePresetId, VehiclePreset> = {
     description:
       'Flagship two-stage Indian sounding rocket engineered to lift 100 kg scientific payloads to ~470 km into the F-region thermosphere for ionospheric plasma and electrodynamics studies.',
   },
+  'lpsc-methalox-demo': {
+    id: 'lpsc-methalox-demo',
+    name: 'LPSC LOX-Methane / Semi-Cryo Demonstrator',
+    designation: 'LPSC Methalox Demo',
+    agencyLineage: 'ISRO LPSC Semi-Cryogenic / LOX-CH4 Upper-Stage Tech Demo',
+    stages: 2,
+    apogeeTargetKm: 620,
+    missionDurationSec: 780,
+    boosterBurnSec: 42,
+    stageSepSec: 46,
+    sustainerIgnSec: 52,
+    sustainerBurnEndSec: 108,
+    noseConeEjectSec: 126,
+    apogeeTimeSec: 392,
+    splashdownSec: 760,
+    propellantMassFraction: 0.81,
+    specificImpulseSec: 348,
+    nominalPeakPcBar: 82.0,
+    sustainerPeakPcBar: 64.5,
+    nominalPeakThroatTempK: 3220,
+    nominalQMaxKpa: 212,
+    nominalMaxMach: 11.4,
+    nominalMaxAxialG: 8.6,
+    payloadCapacityKg: 180,
+    diameterMm: 720,
+    lengthM: 11.8,
+    description:
+      'Pump-fed Semi-Cryogenic (LOX/RP-1) booster paired with an LPSC LOX-Methane (LCH4) restartable upper-stage technology demonstrator targeting 620 km F-region thermospheric profiling.',
+  },
 };
 
 export const LAUNCH_RANGES: Record<LaunchRangeId, LaunchRangePreset> = {
@@ -334,8 +363,22 @@ function sensorNoise(seed: number, amplitude: number): number {
 }
 
 /**
- * Computes conceptual upper-atmosphere physical state from 0 km to 470 km
- * covering Troposphere, Stratosphere, Mesosphere, and Thermosphere.
+ * Returns the active Ionospheric sub-layer (D, E, F1, F2) based on Indian
+ * equatorial MOSDAC / VSSC vertical sounding profiles.
+ */
+export function getIonosphereLayerLabel(altitudeKm: number): string {
+  if (altitudeKm < 60) return 'Neutral Atmosphere';
+  if (altitudeKm < 92) return 'Ionosphere D-Layer (60–92 km)';
+  if (altitudeKm < 150) return 'Ionosphere E-Layer / Electrojet (92–150 km)';
+  if (altitudeKm < 230) return 'Ionosphere F1-Layer (150–230 km)';
+  return 'Ionosphere F2-Peak / Topside (>230 km)';
+}
+
+/**
+ * Computes conceptual upper-atmosphere physical state from 0 km to 650 km
+ * calibrated to the ISRO MOSDAC / VSSC Tropical Reference Atmosphere
+ * (Indian equatorial tropopause cold point ~16.8 km / -78.5°C, Stratosphere,
+ * Mesosphere, Thermosphere, and Ionosphere D/E/F1/F2 electron density).
  */
 export function computeAtmosphericProfile(
   altitudeM: number,
@@ -345,26 +388,26 @@ export function computeAtmosphericProfile(
   const range = getLaunchRange(rangeId);
   const hKm = Math.max(0, altitudeM / 1000);
 
-  // 1. Multi-layer atmospheric temperature (°C):
-  // 0-11 km Troposphere (surface -> -52°C)
-  // 11-20 km Tropopause (-52 to -56°C)
-  // 20-48 km Stratosphere (-56 -> -2°C, ozone heating)
-  // 48-85 km Mesosphere (-2 -> -88°C, mesopause cold minimum)
-  // 85-160 km Lower Thermosphere (-88 -> +420°C, solar EUV absorption)
-  // 160-470 km Upper Thermosphere (+420 -> +780°C asymptotic kinetic temp)
+  // 1. ISRO MOSDAC / VSSC Tropical Reference Temperature Profile (°C):
+  // 0-16.8 km Equatorial Troposphere (surface ~30°C -> -78.5°C cold-point tropopause)
+  // 16.8-20 km Tropical Tropopause Layer (-78.5°C -> -74°C)
+  // 20-48.5 km Stratosphere (-74°C -> -1.5°C ozone UV heating)
+  // 48.5-86 km Mesosphere (-1.5°C -> -91°C mesopause minimum)
+  // 86-165 km Lower Thermosphere (-91°C -> +440°C solar EUV absorption)
+  // 165-650 km Upper Thermosphere (+440°C -> +840°C asymptotic exospheric temp)
   let tempC = range.surfaceTempC;
-  if (hKm <= 11) {
-    tempC = range.surfaceTempC - ((range.surfaceTempC + 52) / 11) * hKm;
+  if (hKm <= 16.8) {
+    tempC = range.surfaceTempC - ((range.surfaceTempC + 78.5) / 16.8) * hKm;
   } else if (hKm <= 20) {
-    tempC = -52.0 - 0.45 * (hKm - 11);
-  } else if (hKm <= 48) {
-    tempC = -56.05 + 1.93 * (hKm - 20);
-  } else if (hKm <= 85) {
-    tempC = -2.0 - 2.32 * (hKm - 48);
-  } else if (hKm <= 160) {
-    tempC = -87.8 + 6.75 * (hKm - 85);
+    tempC = -78.5 + 1.4 * (hKm - 16.8);
+  } else if (hKm <= 48.5) {
+    tempC = -74.02 + 2.54 * (hKm - 20);
+  } else if (hKm <= 86) {
+    tempC = -1.63 - 2.38 * (hKm - 48.5);
+  } else if (hKm <= 165) {
+    tempC = -90.88 + 6.72 * (hKm - 86);
   } else {
-    tempC = 418.4 + 360 * (1 - Math.exp(-(hKm - 160) / 115));
+    tempC = 440.0 + 400 * (1 - Math.exp(-(hKm - 165) / 125));
   }
 
   // Slight descent offset for realistic spatial comparison
@@ -372,33 +415,33 @@ export function computeAtmosphericProfile(
     tempC += 0.9;
   }
 
-  // 2. Neutral Mass Density rho (kg/m^3) across 0 -> 470 km
+  // 2. Neutral Mass Density rho (kg/m^3) across 0 -> 650 km (MOSDAC / NRLMSISE equatorial)
   let neutralDensityKgM3: number;
-  if (hKm < 85) {
-    neutralDensityKgM3 = 1.225 * Math.exp(-hKm / 7.25);
-  } else if (hKm < 150) {
-    const rho85 = 1.225 * Math.exp(-85 / 7.25);
-    neutralDensityKgM3 = rho85 * Math.exp(-(hKm - 85) / 11.5);
+  if (hKm < 86) {
+    neutralDensityKgM3 = 1.185 * Math.exp(-hKm / 7.35);
+  } else if (hKm < 155) {
+    const rho86 = 1.185 * Math.exp(-86 / 7.35);
+    neutralDensityKgM3 = rho86 * Math.exp(-(hKm - 86) / 11.8);
   } else {
-    const rho150 = 1.225 * Math.exp(-85 / 7.25) * Math.exp(-65 / 11.5);
-    neutralDensityKgM3 = rho150 * Math.exp(-(hKm - 150) / 48.0);
+    const rho155 = 1.185 * Math.exp(-86 / 7.35) * Math.exp(-69 / 11.8);
+    neutralDensityKgM3 = rho155 * Math.exp(-(hKm - 155) / 52.0);
   }
-  neutralDensityKgM3 = Math.max(1e-12, neutralDensityKgM3);
+  neutralDensityKgM3 = Math.max(1e-13, neutralDensityKgM3);
 
   // 3. Static Pressure (hPa)
   const tempK = Math.max(180, tempC + 273.15);
   const pressureHpa =
     hKm < 90
-      ? Math.max(1e-5, 1013.25 * Math.exp(-hKm / 7.2))
-      : Math.max(1e-8, (neutralDensityKgM3 * 287.05 * tempK) / 100);
+      ? Math.max(1e-5, 1011.8 * Math.exp(-hKm / 7.3))
+      : Math.max(1e-9, (neutralDensityKgM3 * 287.05 * tempK) / 100);
 
-  // 4. Ionospheric Electron Density (e-/cm^3) with realistic E-layer (~108 km) and F2-layer (~310 km) peaks
-  // Equatorial ranges like TERLS have pronounced E-region electrojet ionization
-  const electrojetBoost = rangeId === 'terls-thumba' ? 1.32 : 1.05;
-  const dRegion = 450 * Math.exp(-Math.pow((hKm - 78) / 9, 2));
-  const eRegion = 1.15e5 * electrojetBoost * Math.exp(-Math.pow((hKm - 108) / 14, 2));
-  const f1Region = 2.4e5 * Math.exp(-Math.pow((hKm - 185) / 30, 2));
-  const f2Region = 9.2e5 * Math.exp(-Math.pow((hKm - 315) / 72, 2));
+  // 4. Ionospheric Electron Density (e-/cm^3): D (~76 km), E (~108 km), F1 (~185 km), F2 (~320 km)
+  // Equatorial ranges like TERLS have pronounced E-region electrojet & F2 equatorial ionization anomaly
+  const electrojetBoost = rangeId === 'terls-thumba' ? 1.38 : 1.12;
+  const dRegion = 620 * Math.exp(-Math.pow((hKm - 76) / 8.5, 2));
+  const eRegion = 1.28e5 * electrojetBoost * Math.exp(-Math.pow((hKm - 108) / 14, 2));
+  const f1Region = 2.65e5 * Math.exp(-Math.pow((hKm - 185) / 28, 2));
+  const f2Region = 1.08e6 * Math.exp(-Math.pow((hKm - 320) / 82, 2));
   const electronDensityCm3 =
     hKm < 55 ? Math.max(1, 5 * Math.exp((hKm - 55) / 8)) : Math.max(10, dRegion + eRegion + f1Region + f2Region);
 
@@ -508,7 +551,8 @@ export function computeFlightKinematics(
   const env = computeAtmosphericProfile(altitudeM, t, rangeId);
 
   // Horizontal speed & downrange distance (typical sounding rocket ~82-85° launch elevation)
-  const maxDownrangeKm = vehicleId === 'rh-560-mk3' ? 215 : 68;
+  const maxDownrangeKm =
+    vehicleId === 'lpsc-methalox-demo' ? 420 : vehicleId === 'rh-560-mk3' ? 215 : 68;
   const downrangeKm =
     t >= tSplash ? maxDownrangeKm : maxDownrangeKm * Math.pow(Math.min(1, t / tSplash), 0.94);
   const horizVelMs = t > 0 && t < tSplash ? (maxDownrangeKm * 1000) / tSplash : 0;

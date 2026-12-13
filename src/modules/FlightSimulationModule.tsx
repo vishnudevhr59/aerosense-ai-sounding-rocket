@@ -85,8 +85,10 @@ export const FlightSimulationModule: React.FC<FlightSimulationModuleProps> = ({
   const metEvents = getMetEventsForVehicle(vehiclePresetId);
   const chartData = telemetry.length > 0 ? telemetry : [currentSample];
 
-  const maxAltScale = vehiclePresetId === 'rh-560-mk3' ? 500 : 130;
-  const maxRangeScale = vehiclePresetId === 'rh-560-mk3' ? 225 : 75;
+  const maxAltScale =
+    vehiclePresetId === 'lpsc-methalox-demo' ? 660 : vehiclePresetId === 'rh-560-mk3' ? 500 : 130;
+  const maxRangeScale =
+    vehiclePresetId === 'lpsc-methalox-demo' ? 440 : vehiclePresetId === 'rh-560-mk3' ? 225 : 75;
 
   const mapX = (downrangeKm: number) => 54 + (Math.min(maxRangeScale, downrangeKm) / maxRangeScale) * 596;
   const mapY = (altKm: number) => 248 - (Math.min(maxAltScale, altKm) / maxAltScale) * 214;
@@ -108,7 +110,12 @@ export const FlightSimulationModule: React.FC<FlightSimulationModuleProps> = ({
   const rocketX = mapX(currentSample.downrangeKm);
   const rocketY = mapY(currentSample.altitudeKm);
 
-  const yTicks = vehiclePresetId === 'rh-560-mk3' ? [0, 85, 200, 350, 470] : [0, 11, 50, 85, 116];
+  const yTicks =
+    vehiclePresetId === 'lpsc-methalox-demo'
+      ? [0, 85, 220, 420, 620]
+      : vehiclePresetId === 'rh-560-mk3'
+        ? [0, 85, 200, 350, 470]
+        : [0, 11, 50, 85, 116];
 
   return (
     <div className="space-y-6">

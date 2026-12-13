@@ -98,6 +98,23 @@ const AIRFRAME_BASELINES: Record<VehiclePresetId, AirframeBaseline> = {
     nominalPcBar: 68.0,
     defaultExpansionRatio: 14.2,
   },
+  'lpsc-methalox-demo': {
+    lengthMm: 11800,
+    diameterMm: 720,
+    noseLengthMm: 2100,
+    dryAirframeMassKg: 550,
+    propellantMassKg: 1980,
+    defaultPayloadKg: 180,
+    defaultFinSpanMm: 560,
+    defaultFinSweepDeg: 48,
+    finRootChordMm: 1220,
+    finTipChordMm: 460,
+    liftoffThrustKn: 148.0,
+    burnDurationSec: 108,
+    structuralQMaxLimitKpa: 245,
+    nominalPcBar: 82.0,
+    defaultExpansionRatio: 16.5,
+  },
 };
 
 /**
@@ -240,14 +257,16 @@ function generateThreePhaseRecoveryProfile(vehicleId: VehiclePresetId) {
       regime = 'boost';
       regimeLabel = 'Boost Phase';
       const u = t / boostEnd;
-      const peakV = vehicleId === 'rh-560-mk3' ? 2480 : 1240;
+      const peakV =
+        vehicleId === 'lpsc-methalox-demo' ? 3180 : vehicleId === 'rh-560-mk3' ? 2480 : 1240;
       velMs = peakV * Math.pow(u, 1.25);
       altM = apogeeM * 0.24 * Math.pow(u, 2.1);
     } else if (t <= apogeeT) {
       regime = 'coast';
       regimeLabel = 'Unpowered Coast Phase';
       const u = (t - boostEnd) / (apogeeT - boostEnd);
-      const peakV = vehicleId === 'rh-560-mk3' ? 2480 : 1240;
+      const peakV =
+        vehicleId === 'lpsc-methalox-demo' ? 3180 : vehicleId === 'rh-560-mk3' ? 2480 : 1240;
       velMs = peakV * (1 - u);
       altM = apogeeM * (0.24 + 0.76 * Math.sin((u * Math.PI) / 2));
     } else if (t < drogueEndT) {
@@ -257,7 +276,8 @@ function generateThreePhaseRecoveryProfile(vehicleId: VehiclePresetId) {
       // Smoothly descend from apogeeM down to 450 m AGL, converging to -18.0 m/s drogue equilibrium
       altM = mainTriggerAltM + (apogeeM - mainTriggerAltM) * Math.pow(1 - u, 1.85);
       // Initial thin-air ballistic peak on drogue settling to -18.0 m/s in lower troposphere
-      const highAltSpeed = vehicleId === 'rh-560-mk3' ? 240 : 110;
+      const highAltSpeed =
+        vehicleId === 'lpsc-methalox-demo' ? 295 : vehicleId === 'rh-560-mk3' ? 240 : 110;
       velMs = -(18.0 + highAltSpeed * Math.sin(u * Math.PI) * Math.pow(1 - u, 1.35));
     } else {
       regime = 'main';
@@ -544,7 +564,8 @@ export const StabilityBallisticsModule: React.FC<StabilityBallisticsModuleProps>
   const rStartX = 76;
   const rLenPx = 610;
   const centerY = 112;
-  const bodyHalfH = vehiclePresetId === 'rh-560-mk3' ? 24 : 18;
+  const bodyHalfH =
+    vehiclePresetId === 'lpsc-methalox-demo' ? 28 : vehiclePresetId === 'rh-560-mk3' ? 24 : 18;
   const mapAirframeX = (mm: number) => rStartX + (mm / base.lengthMm) * rLenPx;
 
   const noseTipX = rStartX;
@@ -593,7 +614,7 @@ export const StabilityBallisticsModule: React.FC<StabilityBallisticsModuleProps>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
-            {(['rh-300-mk2', 'rh-560-mk3'] as VehiclePresetId[]).map((id) => (
+            {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox-demo'] as VehiclePresetId[]).map((id) => (
               <button
                 key={id}
                 type="button"
@@ -1126,7 +1147,13 @@ export const StabilityBallisticsModule: React.FC<StabilityBallisticsModuleProps>
                 <input
                   type="range"
                   min={20}
-                  max={vehiclePresetId === 'rh-560-mk3' ? 420 : 210}
+                  max={
+                    vehiclePresetId === 'lpsc-methalox-demo'
+                      ? 520
+                      : vehiclePresetId === 'rh-560-mk3'
+                        ? 420
+                        : 210
+                  }
                   step={5}
                   value={payloadMassKg}
                   onChange={(e) => setPayloadMassKg(Number(e.target.value))}
@@ -1168,7 +1195,13 @@ export const StabilityBallisticsModule: React.FC<StabilityBallisticsModuleProps>
                 index: 'REGIME 01',
                 title: 'Boost Phase',
                 window: `T+0s → T+${recoveryData.boostEnd}s`,
-                metric: `Peak V_z +${vehiclePresetId === 'rh-560-mk3' ? '2,480' : '1,240'} m/s`,
+                metric: `Peak V_z +${
+                  vehiclePresetId === 'lpsc-methalox-demo'
+                    ? '3,180'
+                    : vehiclePresetId === 'rh-560-mk3'
+                      ? '2,480'
+                      : '1,240'
+                } m/s`,
                 tone: 'border-orange-500/60 bg-orange-500/12 text-orange-200',
               },
               {

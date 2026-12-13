@@ -11,9 +11,10 @@ export type ModuleId =
   | 'reports'
   | 'knowledge'
   | 'vvlab'
-  | 'stability';
+  | 'stability'
+  | 'level4';
 
-export type VehiclePresetId = 'rh-300-mk2' | 'rh-560-mk3';
+export type VehiclePresetId = 'rh-300-mk2' | 'rh-560-mk3' | 'lpsc-methalox-demo';
 
 export type LaunchRangeId = 'terls-thumba' | 'sdsc-shar';
 

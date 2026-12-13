@@ -118,6 +118,29 @@ const PROPULSION_SPECS: Record<VehiclePresetId, PropulsionSpecs> = {
     safetyCorridorDownrangeMaxKm: 425,
     safetyCorridorHalfWidthKm: 48,
   },
+  'lpsc-methalox-demo': {
+    stage1WetKg: 1850,
+    stage1PropKg: 1460,
+    stage1DryKg: 390,
+    stage2WetKg: 680,
+    stage2PropKg: 520,
+    stage2DryKg: 160,
+    payloadKg: 180,
+    stage1PeakThrustKn: 142.0,
+    stage2PeakThrustKn: 48.5,
+    stage1IspSeaSec: 305,
+    stage1IspVacSec: 332,
+    stage2IspVacSec: 358,
+    stage1ExpansionRatio: 14.5,
+    stage2ExpansionRatio: 42.0,
+    stage1ThroatMm: 138,
+    stage2ThroatMm: 78,
+    structuralQMaxLimitKpa: 245,
+    nominalDownrangeKm: 420,
+    safetyCorridorDownrangeMinKm: 330,
+    safetyCorridorDownrangeMaxKm: 515,
+    safetyCorridorHalfWidthKm: 58,
+  },
 };
 
 interface PropulsionCurvePoint {
@@ -289,7 +312,10 @@ function generateMonteCarloDispersion(
   const runs: MonteCarloRun[] = [];
 
   for (let i = 0; i < 40; i++) {
-    const baseSeed = seedOffset * 100 + i * 17 + (vehicleId === 'rh-560-mk3' ? 500 : 100);
+    const baseSeed =
+      seedOffset * 100 +
+      i * 17 +
+      (vehicleId === 'lpsc-methalox-demo' ? 900 : vehicleId === 'rh-560-mk3' ? 500 : 100);
     // ±2° launch rail elevation scatter (truncated 2-sigma uniform/gaussian blend)
     const elevScatterDeg = Math.max(-2, Math.min(2, seededGaussian(baseSeed) * 0.92));
     const azScatterDeg = seededGaussian(baseSeed + 7) * 0.65;
@@ -297,9 +323,12 @@ function generateMonteCarloDispersion(
     const windGustMs = windShearMs + seededGaussian(baseSeed + 31) * 5.2;
 
     // Downrange sensitivity: flatter rail increases downrange, tailwind/headwind shifts impact
-    const drSensitivity = vehicleId === 'rh-560-mk3' ? 11.2 : 5.4;
-    const windDrFactor = vehicleId === 'rh-560-mk3' ? 0.34 : 0.22;
-    const windCrFactor = vehicleId === 'rh-560-mk3' ? 0.26 : 0.17;
+    const drSensitivity =
+      vehicleId === 'lpsc-methalox-demo' ? 13.4 : vehicleId === 'rh-560-mk3' ? 11.2 : 5.4;
+    const windDrFactor =
+      vehicleId === 'lpsc-methalox-demo' ? 0.38 : vehicleId === 'rh-560-mk3' ? 0.34 : 0.22;
+    const windCrFactor =
+      vehicleId === 'lpsc-methalox-demo' ? 0.29 : vehicleId === 'rh-560-mk3' ? 0.26 : 0.17;
 
     const downrangeKm =
       s.nominalDownrangeKm +
@@ -308,7 +337,8 @@ function generateMonteCarloDispersion(
       (windGustMs - 15) * windDrFactor;
 
     const crossrangeKm =
-      azScatterDeg * (vehicleId === 'rh-560-mk3' ? 5.6 : 2.9) +
+      azScatterDeg *
+        (vehicleId === 'lpsc-methalox-demo' ? 6.4 : vehicleId === 'rh-560-mk3' ? 5.6 : 2.9) +
       seededGaussian(baseSeed + 43) * (windShearMs * windCrFactor * 0.42);
 
     const apogeeKm =
@@ -633,7 +663,16 @@ export const PropulsionVVLabModule: React.FC<PropulsionVVLabModuleProps> = ({
         delete activeTimersRef.current[testId];
 
         if (testId === 'LPSC-01') {
-          const apogeeErrPct = Number((0.42 + (vehiclePresetId === 'rh-560-mk3' ? 0.19 : 0.14)).toFixed(2));
+          const apogeeErrPct = Number(
+            (
+              0.42 +
+              (vehiclePresetId === 'lpsc-methalox-demo'
+                ? 0.22
+                : vehiclePresetId === 'rh-560-mk3'
+                  ? 0.19
+                  : 0.14)
+            ).toFixed(2)
+          );
           const qWithinLimit = maxQPoint.dynamicPressureKpa < specs.structuralQMaxLimitKpa;
           const passed = apogeeErrPct < 1.5 && qWithinLimit;
           setVvTests((prev) => ({
@@ -810,7 +849,7 @@ export const PropulsionVVLabModule: React.FC<PropulsionVVLabModuleProps> = ({
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {/* Vehicle Toggle */}
           <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
-            {(['rh-300-mk2', 'rh-560-mk3'] as VehiclePresetId[]).map((id) => (
+            {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox-demo'] as VehiclePresetId[]).map((id) => (
               <button
                 key={id}
                 type="button"
