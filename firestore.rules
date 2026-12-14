@@ -1,0 +1,187 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidVehicleId(v) {
+      return v is string && v in ['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox', 'hlvm3-gaganyaan'];
+    }
+
+    function isValidRangeId(r) {
+      return r is string && r in ['sdsc-shar', 'terls-thumba', 'kulasekarapattinam'];
+    }
+
+    function isValidLayoutId(l) {
+      return l is string && l in ['director', 'split-map', 'propulsion', 'command-wall'];
+    }
+
+    function isValidUserProfileFields(data, userId) {
+      return data.uid is string
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512))
+        && isValidVehicleId(data.preferredVehicle)
+        && isValidRangeId(data.preferredRange)
+        && isValidLayoutId(data.preferredLayout);
+    }
+
+    function isValidUserProfileCreate(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'preferredVehicle',
+          'preferredRange',
+          'preferredLayout',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'photoUrl',
+          'preferredVehicle',
+          'preferredRange',
+          'preferredLayout',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidUserProfileFields(data, userId)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserProfileUpdate(data, existing, userId) {
+      return data.diff(existing).affectedKeys().hasOnly([
+          'displayName',
+          'photoUrl',
+          'preferredVehicle',
+          'preferredRange',
+          'preferredLayout',
+          'updatedAt'
+        ])
+        && data.uid == existing.uid
+        && data.createdAt == existing.createdAt
+        && isValidUserProfileFields(data, userId)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMissionLogFields(data) {
+      return data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.missionTitle is string
+        && data.missionTitle.size() >= 1
+        && data.missionTitle.size() <= 160
+        && isValidVehicleId(data.vehicleId)
+        && isValidRangeId(data.rangeId)
+        && data.apogeeKm is number
+        && data.apogeeKm >= 0
+        && data.apogeeKm <= 2000
+        && data.maxQKpa is number
+        && data.maxQKpa >= 0
+        && data.maxQKpa <= 2000
+        && data.splashdownDrKm is number
+        && data.splashdownDrKm >= 0
+        && data.splashdownDrKm <= 5000
+        && data.vvPassedCount is number
+        && data.vvPassedCount >= 0
+        && data.vvPassedCount <= 3
+        && data.notes is string
+        && data.notes.size() <= 1000;
+    }
+
+    function isValidMissionLogCreate(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'missionTitle',
+          'vehicleId',
+          'rangeId',
+          'apogeeKm',
+          'maxQKpa',
+          'splashdownDrKm',
+          'vvPassedCount',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'missionTitle',
+          'vehicleId',
+          'rangeId',
+          'apogeeKm',
+          'maxQKpa',
+          'splashdownDrKm',
+          'vvPassedCount',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidMissionLogFields(data)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMissionLogUpdate(data, existing) {
+      return data.diff(existing).affectedKeys().hasOnly([
+          'missionTitle',
+          'notes',
+          'vvPassedCount',
+          'updatedAt'
+        ])
+        && data.ownerId == existing.ownerId
+        && data.createdAt == existing.createdAt
+        && isValidMissionLogFields(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfileCreate(request.resource.data, userId);
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfileUpdate(request.resource.data, resource.data, userId);
+      allow delete: if isVerifiedUser() && isOwner(userId);
+    }
+
+    match /missionLogs/{logId} {
+      allow get: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidMissionLogCreate(request.resource.data);
+      allow update: if isVerifiedUser()
+        && isValidId(logId)
+        && resource.data.ownerId == request.auth.uid
+        && isValidMissionLogUpdate(request.resource.data, resource.data);
+      allow delete: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}

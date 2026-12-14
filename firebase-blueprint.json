@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Flight Director operator profile and workspace preferences",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the operator"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in mission control"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL"
+        },
+        "preferredVehicle": {
+          "type": "string",
+          "enum": ["rh-300-mk2", "rh-560-mk3", "lpsc-methalox", "hlvm3-gaganyaan"],
+          "description": "Default Indian launch vehicle preset"
+        },
+        "preferredRange": {
+          "type": "string",
+          "enum": ["sdsc-shar", "terls-thumba", "kulasekarapattinam"],
+          "description": "Default Indian launch range"
+        },
+        "preferredLayout": {
+          "type": "string",
+          "enum": ["director", "split-map", "propulsion", "command-wall"],
+          "description": "Preferred Flight Console workspace layout"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "preferredVehicle",
+        "preferredRange",
+        "preferredLayout",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MissionLog": {
+      "title": "MissionLog",
+      "description": "Saved sounding rocket flight telemetry and V&V mission snapshot owned by a Flight Director",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the mission owner"
+        },
+        "missionTitle": {
+          "type": "string",
+          "description": "Human-readable mission run label"
+        },
+        "vehicleId": {
+          "type": "string",
+          "enum": ["rh-300-mk2", "rh-560-mk3", "lpsc-methalox", "hlvm3-gaganyaan"],
+          "description": "Vehicle preset used for the mission"
+        },
+        "rangeId": {
+          "type": "string",
+          "enum": ["sdsc-shar", "terls-thumba", "kulasekarapattinam"],
+          "description": "Launch range used for the mission"
+        },
+        "apogeeKm": {
+          "type": "number",
+          "description": "Achieved or predicted apogee in kilometers"
+        },
+        "maxQKpa": {
+          "type": "number",
+          "description": "Peak dynamic pressure in kPa"
+        },
+        "splashdownDrKm": {
+          "type": "number",
+          "description": "Mean splashdown downrange distance in kilometers"
+        },
+        "vvPassedCount": {
+          "type": "number",
+          "description": "Number of automated LPSC V&V scenarios passed (0 to 3)"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Flight Director notes or V&V verdict summary"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of mission snapshot creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "ownerId",
+        "missionTitle",
+        "vehicleId",
+        "rangeId",
+        "apogeeKm",
+        "maxQKpa",
+        "splashdownDrKm",
+        "vvPassedCount",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Operator profile and workspace layout/vehicle preferences (strictly owner-scoped)"
+    },
+    "/missionLogs/{logId}": {
+      "schema": "MissionLog",
+      "description": "Operator-owned saved flight runs and V&V telemetry snapshots"
+    }
+  }
+}

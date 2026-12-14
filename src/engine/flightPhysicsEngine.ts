@@ -5,14 +5,15 @@
  * Educational aerospace simulation engine — not an operational launch or propulsion controller.
  */
 
-export type WorkbenchVehicleId = 'rh-300-mk2' | 'rh-560-mk3' | 'lpsc-methalox';
-export type WorkbenchRangeId = 'sdsc-shar' | 'terls-thumba';
-export type LaunchPadState = 'STANDBY' | 'ARMED' | 'IN_FLIGHT' | 'HOLD' | 'ABORTED' | 'SPLASHDOWN';
+export type WorkbenchVehicleId = 'rh-300-mk2' | 'rh-560-mk3' | 'lpsc-methalox' | 'hlvm3-gaganyaan';
+export type WorkbenchRangeId = 'sdsc-shar' | 'terls-thumba' | 'kulasekarapattinam';
+export type LaunchPadState = 'STANDBY' | 'ARMED' | 'COUNTDOWN' | 'IN_FLIGHT' | 'HOLD' | 'ABORTED' | 'SPLASHDOWN';
 export type TmrChannelId = 'PT-A' | 'PT-B' | 'PT-C';
 export type TmrFaultMode = 'none' | 'hard_spike' | 'thermal_drift' | 'drop_zero';
 
 export type FlightRegimeId =
   | 'PAD'
+  | 'COUNTDOWN'
   | 'STAGE_1_BOOST'
   | 'STAGE_SEP'
   | 'STAGE_2_SUSTAINER'
@@ -28,7 +29,11 @@ export interface VehicleConfig {
   designation: string;
   fullName: string;
   agency: string;
-  propulsionType: 'Two-Stage Solid (HTPB)' | 'LPSC Semi-Cryo / LOX-CH4 Demonstrator';
+  propulsionType:
+    | 'Single-Stage Solid (HTPB)'
+    | 'Two-Stage Solid (HTPB)'
+    | 'LPSC Semi-Cryo PHTA / LOX-CH4'
+    | 'HLVM3 Crew Module & IADT-01 Recovery';
   apogeeTargetKm: number;
   lengthMm: number;
   diameterMm: number;
@@ -60,6 +65,8 @@ export interface VehicleConfig {
   corridorMaxDrKm: number;
   corridorHalfWidthKm: number;
   isLiquid: boolean;
+  isSingleStage?: boolean;
+  isCrewModule?: boolean;
 }
 
 export interface RangeConfig {
@@ -235,45 +242,46 @@ export const WORKBENCH_VEHICLES: Record<WorkbenchVehicleId, VehicleConfig> = {
   'rh-300-mk2': {
     id: 'rh-300-mk2',
     designation: 'RH-300 Mk-II',
-    fullName: 'ISRO VSSC Rohini RH-300 Mk-II',
+    fullName: 'ISRO VSSC Rohini RH-300 Mk-II (Single-Stage)',
     agency: 'ISRO VSSC · Thumba',
-    propulsionType: 'Two-Stage Solid (HTPB)',
-    apogeeTargetKm: 116,
+    propulsionType: 'Single-Stage Solid (HTPB)',
+    apogeeTargetKm: 115,
     lengthMm: 5900,
     diameterMm: 305,
     noseLengthMm: 1080,
-    stage1WetKg: 350,
-    stage1PropKg: 238,
-    stage1DryKg: 112,
-    stage2WetKg: 155,
-    stage2PropKg: 98,
-    stage2DryKg: 57,
+    stage1WetKg: 430,
+    stage1PropKg: 315,
+    stage1DryKg: 115,
+    stage2WetKg: 42,
+    stage2PropKg: 0,
+    stage2DryKg: 42,
     defaultPayloadKg: 70,
     defaultFinSpanMm: 260,
     finRootChordMm: 620,
     finTipChordMm: 240,
     finSweepDeg: 42,
-    stage1ThrustKn: 44.5,
-    stage1BurnSec: 15.0,
-    stageSepDelaySec: 2.5,
-    stage2ThrustKn: 19.2,
-    stage2BurnSec: 14.0,
-    ispSeaSec: 232,
-    ispVacSec: 262,
+    stage1ThrustKn: 56.5,
+    stage1BurnSec: 18.5,
+    stageSepDelaySec: 2.0,
+    stage2ThrustKn: 0,
+    stage2BurnSec: 0,
+    ispSeaSec: 236,
+    ispVacSec: 264,
     nominalPcBar: 58.5,
-    sustainerPcBar: 46.2,
+    sustainerPcBar: 12.0,
     nominalThroatTempK: 2880,
-    structuralQMaxKpa: 185,
+    structuralQMaxKpa: 190,
     expansionRatio: 11.4,
-    corridorMinDrKm: 25,
-    corridorMaxDrKm: 185,
-    corridorHalfWidthKm: 32,
+    corridorMinDrKm: 20,
+    corridorMaxDrKm: 200,
+    corridorHalfWidthKm: 35,
     isLiquid: false,
+    isSingleStage: true,
   },
   'rh-560-mk3': {
     id: 'rh-560-mk3',
     designation: 'RH-560 Mk-III',
-    fullName: 'ISRO VSSC Rohini RH-560 Mk-III',
+    fullName: 'ISRO VSSC Rohini RH-560 Mk-III (Two-Stage)',
     agency: 'ISRO VSSC · SDSC SHAR',
     propulsionType: 'Two-Stage Solid (HTPB)',
     apogeeTargetKm: 470,
@@ -304,16 +312,16 @@ export const WORKBENCH_VEHICLES: Record<WorkbenchVehicleId, VehicleConfig> = {
     structuralQMaxKpa: 245,
     expansionRatio: 14.2,
     corridorMinDrKm: 85,
-    corridorMaxDrKm: 460,
+    corridorMaxDrKm: 480,
     corridorHalfWidthKm: 55,
     isLiquid: false,
   },
   'lpsc-methalox': {
     id: 'lpsc-methalox',
-    designation: 'LPSC LOX-CH4',
-    fullName: 'LPSC Semi-Cryogenic / LOX-Methane Demonstrator',
-    agency: 'ISRO LPSC · Bengaluru / Valiamala',
-    propulsionType: 'LPSC Semi-Cryo / LOX-CH4 Demonstrator',
+    designation: 'LPSC PHTA / LOX-CH4',
+    fullName: 'ISRO LPSC 2026 Semi-Cryogenic PHTA / LOX-Methane Demonstrator',
+    agency: 'ISRO LPSC · Mahendragiri / Bengaluru',
+    propulsionType: 'LPSC Semi-Cryo PHTA / LOX-CH4',
     apogeeTargetKm: 610,
     lengthMm: 11800,
     diameterMm: 720,
@@ -334,17 +342,56 @@ export const WORKBENCH_VEHICLES: Record<WorkbenchVehicleId, VehicleConfig> = {
     stageSepDelaySec: 3.0,
     stage2ThrustKn: 62.0,
     stage2BurnSec: 32.0,
-    ispSeaSec: 308,
-    ispVacSec: 356,
-    nominalPcBar: 82.0,
-    sustainerPcBar: 64.5,
-    nominalThroatTempK: 3240,
-    structuralQMaxKpa: 275,
-    expansionRatio: 16.8,
+    ispSeaSec: 312,
+    ispVacSec: 358,
+    nominalPcBar: 165.0,
+    sustainerPcBar: 84.5,
+    nominalThroatTempK: 3340,
+    structuralQMaxKpa: 280,
+    expansionRatio: 18.5,
     corridorMinDrKm: 130,
-    corridorMaxDrKm: 620,
-    corridorHalfWidthKm: 70,
+    corridorMaxDrKm: 640,
+    corridorHalfWidthKm: 75,
     isLiquid: true,
+  },
+  'hlvm3-gaganyaan': {
+    id: 'hlvm3-gaganyaan',
+    designation: 'HLVM3 Gaganyaan',
+    fullName: 'HLVM3 Gaganyaan Crew-Module Re-entry & IADT-01 Parachute Profile',
+    agency: 'ISRO HSFC / VSSC · SDSC SHAR',
+    propulsionType: 'HLVM3 Crew Module & IADT-01 Recovery',
+    apogeeTargetKm: 126,
+    lengthMm: 8400,
+    diameterMm: 620,
+    noseLengthMm: 1920,
+    stage1WetKg: 1150,
+    stage1PropKg: 810,
+    stage1DryKg: 340,
+    stage2WetKg: 420,
+    stage2PropKg: 210,
+    stage2DryKg: 210,
+    defaultPayloadKg: 240,
+    defaultFinSpanMm: 490,
+    finRootChordMm: 1020,
+    finTipChordMm: 410,
+    finSweepDeg: 45,
+    stage1ThrustKn: 112.0,
+    stage1BurnSec: 17.5,
+    stageSepDelaySec: 2.5,
+    stage2ThrustKn: 42.0,
+    stage2BurnSec: 14.0,
+    ispSeaSec: 268,
+    ispVacSec: 304,
+    nominalPcBar: 74.0,
+    sustainerPcBar: 52.0,
+    nominalThroatTempK: 3120,
+    structuralQMaxKpa: 225,
+    expansionRatio: 15.0,
+    corridorMinDrKm: 35,
+    corridorMaxDrKm: 280,
+    corridorHalfWidthKm: 48,
+    isLiquid: true,
+    isCrewModule: true,
   },
 };
 
@@ -379,26 +426,62 @@ export const WORKBENCH_RANGES: Record<WorkbenchRangeId, RangeConfig> = {
     surfaceHumidityPct: 83,
     baseWindShearMs: 18,
   },
+  kulasekarapattinam: {
+    id: 'kulasekarapattinam',
+    code: 'Kulasekarapattinam',
+    name: 'Kulasekarapattinam SSLV Launch Complex',
+    location: 'Thoothukudi, Tamil Nadu',
+    latitudeDeg: 8.39,
+    longitudeDeg: 78.05,
+    coordLabel: '8.39°N, 78.05°E',
+    azimuthDeg: 178,
+    seaName: 'Indian Ocean',
+    safetyCorridorSummary: 'Direct Southward Polar SSLV Corridor · 172°–185° Az · Zero Dogleg',
+    surfaceTempC: 31.2,
+    surfaceHumidityPct: 74,
+    baseWindShearMs: 20,
+  },
 };
 
 export const MET_CALLOUT_DEFINITIONS = [
-  { id: 'ignition', code: 'EVT-01', label: 'T+0 Ignition' },
-  { id: 'maxq', code: 'EVT-02', label: 'Max-Q Aerodynamic Peak' },
-  { id: 'stage_sep', code: 'EVT-03', label: 'Booster Burnout & Stage Sep' },
-  { id: 'sustainer_bo', code: 'EVT-04', label: 'Sustainer Burnout' },
-  { id: 'apogee', code: 'EVT-05', label: 'Apogee Payload Deploy' },
-  { id: 'drogue', code: 'EVT-06', label: 'Drogue Chute (18 m/s)' },
-  { id: 'main_chute', code: 'EVT-07', label: 'Main Chute @ 450 m (5.2 m/s)' },
-  { id: 'splashdown', code: 'EVT-08', label: 'Splashdown' },
+  { id: 'ignition', code: 'EVT-01', label: 'IGNITION' },
+  { id: 'maxq', code: 'EVT-02', label: 'MAX-Q' },
+  { id: 'stage_sep', code: 'EVT-03', label: 'BOOSTER SEP' },
+  { id: 'sustainer_ign', code: 'EVT-04', label: 'SUSTAINER IGN' },
+  { id: 'apogee', code: 'EVT-05', label: 'APOGEE DEPLOY' },
+  { id: 'drogue', code: 'EVT-06', label: 'DROGUE CHUTE' },
+  { id: 'main_chute', code: 'EVT-07', label: 'MAIN CHUTE @ 450m' },
+  { id: 'splashdown', code: 'EVT-08', label: 'SPLASHDOWN' },
 ] as const;
 
 export function formatMetClock(sec: number): string {
-  const safe = Math.max(0, sec);
-  const mins = Math.floor(safe / 60);
-  const rem = safe - mins * 60;
+  const isNeg = sec < 0;
+  const abs = Math.abs(sec);
+  const mins = Math.floor(abs / 60);
+  const rem = abs - mins * 60;
   const wholeSec = Math.floor(rem);
   const tenths = Math.floor((rem - wholeSec) * 10);
-  return `T+${String(mins).padStart(2, '0')}:${String(wholeSec).padStart(2, '0')}.${tenths}`;
+  return `${isNeg ? 'T-' : 'T+'}${String(mins).padStart(2, '0')}:${String(wholeSec).padStart(2, '0')}.${tenths}`;
+}
+
+/**
+ * Projects downrange & crossrange distances (km) along a launch range's azimuth
+ * into WGS-84 geographic latitude/longitude for Google Maps ground-track overlays.
+ */
+export function computeLatLngFromDownrange(
+  range: RangeConfig,
+  downrangeKm: number,
+  crossrangeKm = 0
+): { lat: number; lng: number } {
+  const azRad = (range.azimuthDeg * Math.PI) / 180;
+  const northKm = downrangeKm * Math.cos(azRad) - crossrangeKm * Math.sin(azRad);
+  const eastKm = downrangeKm * Math.sin(azRad) + crossrangeKm * Math.cos(azRad);
+  const lat = range.latitudeDeg + northKm / 110.574;
+  const lng = range.longitudeDeg + eastKm / (111.32 * Math.cos((range.latitudeDeg * Math.PI) / 180));
+  return {
+    lat: Number(lat.toFixed(5)),
+    lng: Number(lng.toFixed(5)),
+  };
 }
 
 /**
@@ -713,7 +796,13 @@ function evaluateTmrAndFilters(
   const pcRatio = Math.min(1.15, votedPcBar / Math.max(1, vehicle.nominalPcBar));
 
   const turbopumpRpm = vehicle.isLiquid
-    ? Math.round(isBurning ? 26800 * pcRatio * ggBoost + 1800 : params.valves.ggvOpen ? 4200 : 0)
+    ? Math.round(
+        isBurning
+          ? (vehicle.id === 'lpsc-methalox' ? 32400 : 26800) * pcRatio * ggBoost + 1800
+          : params.valves.ggvOpen
+            ? 4800
+            : 0
+      )
     : Math.round(isBurning ? 14200 * pcRatio : 0);
 
   const injectorDeltaPBar = Number(
@@ -721,7 +810,7 @@ function evaluateTmrAndFilters(
   );
 
   const mixtureRatioOF = vehicle.isLiquid
-    ? Number((params.valves.movOpen && params.valves.mfvOpen ? 3.45 : params.valves.movOpen ? 4.8 : 2.1).toFixed(2))
+    ? Number((params.valves.movOpen && params.valves.mfvOpen ? (vehicle.id === 'lpsc-methalox' ? 2.72 : 3.45) : params.valves.movOpen ? 4.8 : 2.1).toFixed(2))
     : 2.65;
 
   return {
@@ -755,6 +844,55 @@ export function stepFlightPhysics(
   const range = WORKBENCH_RANGES[params.rangeId];
   const refAreaM2 = Math.PI * Math.pow((vehicle.diameterMm / 1000) / 2, 2);
 
+  // Terminal T-00:10.0 to T-00:00.0 Auto-Sequence Countdown
+  if (padState === 'COUNTDOWN' && !internal.aborted) {
+    internal.frameIndex += 1;
+    internal.timeSec = Math.min(0, internal.timeSec + dtSec);
+    const countdownFrac = Math.max(0, Math.min(1, (10 + internal.timeSec) / 10));
+    const atm = computeMosdacAtmosphere(0, params.rangeId);
+    const propRem = internal.stage1PropKg + internal.stage2PropKg;
+    const stability = computeBarrowmanStability(vehicle, propRem, params.finSpanMm, params.payloadMassKg);
+
+    // Pressurize manifold and spin up turbopump in final 3 seconds before T-0
+    const preIgnPc =
+      internal.timeSec > -3.0
+        ? vehicle.nominalPcBar * (0.28 + 0.52 * ((3.0 + internal.timeSec) / 3.0))
+        : vehicle.nominalPcBar * (0.18 + 0.1 * countdownFrac);
+    internal.throatTempK += ((internal.timeSec > -2.5 ? 1150 : 340) - internal.throatTempK) * Math.min(1, dtSec * 2.5);
+
+    const tmr = evaluateTmrAndFilters(internal, preIgnPc, params, vehicle, internal.timeSec > -3.0);
+
+    return {
+      frameIndex: internal.frameIndex,
+      timeSec: Number(internal.timeSec.toFixed(2)),
+      regime: 'COUNTDOWN',
+      regimeLabel:
+        internal.timeSec > -3.0
+          ? 'Terminal Auto-Sequence · Engine Chill & Spin-Up'
+          : 'Terminal Countdown · Range Green',
+      altitudeM: 0,
+      altitudeKm: 0,
+      downrangeM: 0,
+      downrangeKm: 0,
+      crossrangeKm: 0,
+      vxMs: 0,
+      vyMs: 0,
+      speedMs: 0,
+      mach: 0,
+      flightPathAngleDeg: params.launchElevationDeg,
+      massKg: Number(internal.massKg.toFixed(1)),
+      propellantRemainingKg: Number(propRem.toFixed(1)),
+      thrustKn: internal.timeSec > -1.5 ? Number((vehicle.stage1ThrustKn * 0.18).toFixed(2)) : 0,
+      dragKn: 0,
+      dynamicPressureKpa: 0,
+      axialG: 1.0,
+      nozzleThroatTempK: Math.round(internal.throatTempK),
+      atmosphere: atm,
+      stability,
+      tmr,
+    };
+  }
+
   // If on pad, armed, held, aborted, or splashed down — keep sensors/TMR/stability alive at 60 FPS!
   if (padState !== 'IN_FLIGHT' || internal.splashdown || internal.aborted) {
     internal.frameIndex += 1;
@@ -773,7 +911,13 @@ export function stepFlightPhysics(
             ? 4.8
             : 1.01;
 
-    const tmr = evaluateTmrAndFilters(internal, standbyPc, params, vehicle, padState === 'HOLD' && internal.timeSec > 0 && internal.timeSec < vehicle.stage1BurnSec + vehicle.stage2BurnSec);
+    const tmr = evaluateTmrAndFilters(
+      internal,
+      standbyPc,
+      params,
+      vehicle,
+      padState === 'HOLD' && internal.timeSec > 0 && internal.timeSec < vehicle.stage1BurnSec + vehicle.stage2BurnSec
+    );
     const speed = Math.hypot(internal.vxMs, internal.vyMs);
     const fpaDeg = speed > 1 ? (Math.atan2(internal.vyMs, Math.max(0.1, internal.vxMs)) * 180) / Math.PI : params.launchElevationDeg;
 
@@ -817,6 +961,9 @@ export function stepFlightPhysics(
       tmr,
     };
   }
+
+  // Ensure positive MET once in flight
+  if (internal.timeSec < 0) internal.timeSec = 0;
 
   // Numerical sub-stepping (max 0.05s per sub-step) for accurate trajectory & parachute dynamics
   const maxSubDt = 0.05;
@@ -876,11 +1023,20 @@ export function stepFlightPhysics(
 
     if (t <= s1End && internal.stage1PropKg > 0.1) {
       lastRegime = 'STAGE_1_BOOST';
-      lastRegimeLabel = 'Stage-1 Booster Burn';
+      lastRegimeLabel = vehicle.isSingleStage
+        ? 'Single-Stage Solid Booster Burn'
+        : vehicle.isCrewModule
+          ? 'HLVM3 Ascent & Crew Module Boost'
+          : 'Stage-1 Booster Burn';
       isBurningNow = valveAuthority > 0.05;
       const u = t / s1End;
       // Progressive-regressive grain / throttle profile
-      const profile = u < 0.06 ? 0.55 + (u / 0.06) * 0.45 : u < 0.85 ? 1.0 - 0.1 * u : Math.max(0.15, 0.92 * (1 - (u - 0.85) / 0.15));
+      const profile =
+        u < 0.06
+          ? 0.55 + (u / 0.06) * 0.45
+          : u < 0.85
+            ? 1.0 - 0.1 * u
+            : Math.max(0.15, 0.92 * (1 - (u - 0.85) / 0.15));
       const pRatio = atm.pressurePa / 101325;
       const ispNow = vehicle.ispSeaSec + (vehicle.ispVacSec - vehicle.ispSeaSec) * (1 - pRatio);
       thrustN = vehicle.stage1ThrustKn * 1000 * profile * valveAuthority * (ispNow / vehicle.ispSeaSec);
@@ -890,7 +1046,7 @@ export function stepFlightPhysics(
       targetThroatK = vehicle.nominalThroatTempK * (0.78 + 0.22 * profile);
     } else if (t < s2Start) {
       lastRegime = 'STAGE_SEP';
-      lastRegimeLabel = 'Booster Burnout & Stage Sep';
+      lastRegimeLabel = vehicle.isSingleStage ? 'Booster Burnout & Fairing Sep' : 'Booster Burnout & Stage Sep';
       isBurningNow = false;
       if (!internal.stage1Jettisoned) {
         internal.stage1Jettisoned = true;
@@ -898,14 +1054,16 @@ export function stepFlightPhysics(
         internal.callouts.stage_sep = {
           timeSec: Number(t.toFixed(1)),
           altitudeKm: Number(altKm.toFixed(2)),
-          detail: `Stage-1 casing jettisoned (${vehicle.stage1DryKg} kg) · Interstage pyro fired`,
+          detail: vehicle.isSingleStage
+            ? `Motor burnout · Nose fairing jettisoned at ${altKm.toFixed(1)} km`
+            : `Stage-1 casing jettisoned (${vehicle.stage1DryKg} kg) · Interstage pyro fired`,
         };
       }
       nominalPc = 2.4;
       targetThroatK = 1480;
-    } else if (t <= s2End && internal.stage2PropKg > 0.1) {
+    } else if (!vehicle.isSingleStage && t <= s2End && internal.stage2PropKg > 0.1) {
       lastRegime = 'STAGE_2_SUSTAINER';
-      lastRegimeLabel = 'Stage-2 Sustainer Burn';
+      lastRegimeLabel = vehicle.isCrewModule ? 'Crew Module Separation Burn' : 'Stage-2 Sustainer Burn';
       isBurningNow = valveAuthority > 0.05;
       if (!internal.stage1Jettisoned) {
         internal.stage1Jettisoned = true;
@@ -916,21 +1074,35 @@ export function stepFlightPhysics(
           detail: `Stage-1 casing jettisoned (${vehicle.stage1DryKg} kg)`,
         };
       }
-      const u = (t - s2Start) / vehicle.stage2BurnSec;
-      const profile = u < 0.06 ? 0.5 + (u / 0.06) * 0.5 : u < 0.88 ? 1.0 - 0.08 * u : Math.max(0.12, 0.9 * (1 - (u - 0.88) / 0.12));
+      if (!internal.callouts.sustainer_ign) {
+        internal.callouts.sustainer_ign = {
+          timeSec: Number(t.toFixed(1)),
+          altitudeKm: Number(altKm.toFixed(2)),
+          detail: `${vehicle.designation} Stage-2 Sustainer ignited (${vehicle.stage2ThrustKn} kN) at Mach ${mach.toFixed(2)}`,
+        };
+      }
+      const u = (t - s2Start) / Math.max(0.1, vehicle.stage2BurnSec);
+      const profile =
+        u < 0.06
+          ? 0.5 + (u / 0.06) * 0.5
+          : u < 0.88
+            ? 1.0 - 0.08 * u
+            : Math.max(0.12, 0.9 * (1 - (u - 0.88) / 0.12));
       thrustN = vehicle.stage2ThrustKn * 1000 * profile * valveAuthority;
-      mdotKgS = (vehicle.stage2PropKg / vehicle.stage2BurnSec) * profile * valveAuthority;
+      mdotKgS = (vehicle.stage2PropKg / Math.max(0.1, vehicle.stage2BurnSec)) * profile * valveAuthority;
       internal.stage2PropKg = Math.max(0, internal.stage2PropKg - mdotKgS * hDt);
       nominalPc = vehicle.sustainerPcBar * profile * valveAuthority;
       targetThroatK = vehicle.nominalThroatTempK * 0.94 * (0.8 + 0.2 * profile);
     } else {
       isBurningNow = false;
-      if (!internal.callouts.sustainer_bo && t > s2End) {
+      if (!internal.callouts.sustainer_ign && t >= s2Start) {
         internal.stage2PropKg = 0;
-        internal.callouts.sustainer_bo = {
+        internal.callouts.sustainer_ign = {
           timeSec: Number(t.toFixed(1)),
           altitudeKm: Number(altKm.toFixed(2)),
-          detail: `Sustainer burnout at Mach ${mach.toFixed(2)} · Ballistic coast initiated`,
+          detail: vehicle.isSingleStage
+            ? `Single-stage coast phase verified at Mach ${mach.toFixed(2)}`
+            : `Sustainer burn complete at Mach ${mach.toFixed(2)} · Ballistic coast initiated`,
         };
       }
       nominalPc = 0.2;

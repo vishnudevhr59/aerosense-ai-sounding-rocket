@@ -365,8 +365,8 @@ export const LaunchpadSplashScreen: React.FC<LaunchpadSplashScreenProps> = ({
 
           {/* Pre-Arm Vehicle & Range Selectors */}
           <div className="space-y-2.5">
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-slate-950/90 border border-slate-800">
-              {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox'] as WorkbenchVehicleId[]).map((id) => {
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-lg bg-slate-950/90 border border-slate-800">
+              {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox', 'hlvm3-gaganyaan'] as WorkbenchVehicleId[]).map((id) => {
                 const v = WORKBENCH_VEHICLES[id];
                 const active = vehicleId === id;
                 return (
@@ -374,20 +374,20 @@ export const LaunchpadSplashScreen: React.FC<LaunchpadSplashScreenProps> = ({
                     key={id}
                     type="button"
                     onClick={() => onSelectVehicle(id)}
-                    className={`px-2.5 py-2 rounded-md text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
+                    className={`px-2 py-2 rounded-md text-[11px] font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
                       active
                         ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/50'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
                     }`}
                   >
-                    {v.designation} · {v.apogeeTargetKm} km
+                    {v.designation}
                   </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-slate-950/90 border border-slate-800">
-              {(['sdsc-shar', 'terls-thumba'] as WorkbenchRangeId[]).map((id) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-lg bg-slate-950/90 border border-slate-800">
+              {(['sdsc-shar', 'terls-thumba', 'kulasekarapattinam'] as WorkbenchRangeId[]).map((id) => {
                 const r = WORKBENCH_RANGES[id];
                 const active = rangeId === id;
                 return (
@@ -395,7 +395,7 @@ export const LaunchpadSplashScreen: React.FC<LaunchpadSplashScreenProps> = ({
                     key={id}
                     type="button"
                     onClick={() => onSelectRange(id)}
-                    className={`px-2.5 py-2 rounded-md text-xs font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
+                    className={`px-2.5 py-2 rounded-md text-[11px] font-mono font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
                       active
                         ? 'bg-orange-500/20 text-orange-200 border border-orange-500/50'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'

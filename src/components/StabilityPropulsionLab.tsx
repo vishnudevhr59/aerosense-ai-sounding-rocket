@@ -45,7 +45,14 @@ export const StabilityPropulsionLab: React.FC<StabilityPropulsionLabProps> = ({
   const rStartX = 68;
   const rLenPx = 630;
   const centerY = 114;
-  const bodyHalfH = params.vehicleId === 'lpsc-methalox' ? 28 : params.vehicleId === 'rh-560-mk3' ? 24 : 18;
+  const bodyHalfH =
+    params.vehicleId === 'lpsc-methalox'
+      ? 28
+      : params.vehicleId === 'hlvm3-gaganyaan'
+        ? 26
+        : params.vehicleId === 'rh-560-mk3'
+          ? 24
+          : 18;
 
   const mapX = (mm: number) => rStartX + (mm / vehicle.lengthMm) * rLenPx;
   const noseTipX = rStartX;

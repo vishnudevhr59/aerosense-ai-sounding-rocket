@@ -24,6 +24,7 @@ interface FlightVVSuiteTabProps {
   params: SimulationParams;
   recordedFrames: LiveTelemetryFrame[];
   onDownloadCsv: () => void;
+  onSaveVvSnapshot?: (passedCount: number, summaryNote: string) => void;
 }
 
 type VvTestKey = 'LPSC-01' | 'LPSC-02' | 'LPSC-03';
@@ -53,6 +54,7 @@ export const FlightVVSuiteTab: React.FC<FlightVVSuiteTabProps> = ({
   params,
   recordedFrames,
   onDownloadCsv,
+  onSaveVvSnapshot,
 }) => {
   const vehicle = WORKBENCH_VEHICLES[params.vehicleId];
   const range = WORKBENCH_RANGES[params.rangeId];
@@ -307,6 +309,22 @@ export const FlightVVSuiteTab: React.FC<FlightVVSuiteTabProps> = ({
             <FileJson className="w-4 h-4 text-orange-400" />
             Export V&amp;V (.JSON)
           </button>
+
+          {onSaveVvSnapshot && (
+            <button
+              type="button"
+              onClick={() =>
+                onSaveVvSnapshot(
+                  passCount,
+                  `V&V ${passCount}/3 PASS · ${results['LPSC-01'].measured}`
+                )
+              }
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-200 hover:bg-emerald-500/25 font-mono font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              Save V&amp;V to Cloud
+            </button>
+          )}
         </div>
       </section>
 

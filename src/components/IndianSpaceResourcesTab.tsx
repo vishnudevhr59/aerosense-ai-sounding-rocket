@@ -62,8 +62,8 @@ export const IndianSpaceResourcesTab: React.FC<IndianSpaceResourcesTabProps> = (
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 p-1 rounded-lg bg-slate-950 border border-slate-800 shrink-0">
-          {(['sdsc-shar', 'terls-thumba'] as WorkbenchRangeId[]).map((id) => (
+        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-slate-950 border border-slate-800 shrink-0">
+          {(['sdsc-shar', 'terls-thumba', 'kulasekarapattinam'] as WorkbenchRangeId[]).map((id) => (
             <button
               key={id}
               type="button"
@@ -200,12 +200,12 @@ export const IndianSpaceResourcesTab: React.FC<IndianSpaceResourcesTabProps> = (
         </section>
       </div>
 
-      {/* SECTION 2: ROHINI RH-300 / RH-560 VS LPSC LOX-METHANE COMPARISON TABLE */}
+      {/* SECTION 2: 4-VEHICLE ISRO LAUNCH COMPARISON TABLE */}
       <section className="aero-panel rounded-xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Rocket className="w-4 h-4 text-cyan-400" />
           <h3 className="font-display text-lg font-bold text-slate-100">
-            ISRO Rohini Sounding Rockets vs. LPSC LOX-Methane Demonstrator
+            ISRO Rohini, LPSC Semi-Cryo PHTA &amp; HLVM3 Gaganyaan Presets
           </h3>
         </div>
 
@@ -224,7 +224,7 @@ export const IndianSpaceResourcesTab: React.FC<IndianSpaceResourcesTabProps> = (
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
-              {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox'] as WorkbenchVehicleId[]).map((id) => {
+              {(['rh-300-mk2', 'rh-560-mk3', 'lpsc-methalox', 'hlvm3-gaganyaan'] as WorkbenchVehicleId[]).map((id) => {
                 const v = WORKBENCH_VEHICLES[id];
                 const isSelected = vehicleId === id;
                 return (
@@ -241,7 +241,7 @@ export const IndianSpaceResourcesTab: React.FC<IndianSpaceResourcesTabProps> = (
                     <td className="py-3 px-3">{v.propulsionType}</td>
                     <td className="py-3 px-3 text-cyan-300 font-semibold">{v.apogeeTargetKm} km</td>
                     <td className="py-3 px-3">
-                      {v.stage1ThrustKn} kN / {v.stage2ThrustKn} kN
+                      {v.stage1ThrustKn} kN / {v.stage2ThrustKn > 0 ? `${v.stage2ThrustKn} kN` : 'Single Stage'}
                     </td>
                     <td className="py-3 px-3">
                       {v.ispSeaSec}s / {v.ispVacSec}s
@@ -269,32 +269,33 @@ export const IndianSpaceResourcesTab: React.FC<IndianSpaceResourcesTabProps> = (
         </div>
       </section>
 
-      {/* SECTION 3: SDSC SHAR & TERLS RANGE SAFETY + LPSC TRANSDUCER STANDARDS */}
+      {/* SECTION 3: SDSC SHAR, TERLS & KULASEKARAPATTINAM RANGE SAFETY + IN-SPACE NGEP */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="aero-panel rounded-xl p-5 space-y-3">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-orange-400" />
             <h3 className="font-display text-base font-bold text-slate-100">
-              SDSC SHAR &amp; TERLS Range Safety Criteria
+              SDSC SHAR, TERLS &amp; Kulasekarapattinam Range Safety Criteria
             </h3>
           </div>
           <div className="space-y-2.5 text-xs text-slate-300 leading-relaxed">
             <p>
               <strong className="text-slate-100">SDSC SHAR Sriharikota (13.72°N, 80.23°E):</strong>{' '}
               Eastward Bay of Bengal firing corridor (98°–118° azimuth). Mandatory maritime NOTAM
-              clearance zone extends 85–620 km downrange with ±55–70 km crossrange boundaries for
-              RH-560 Mk-III and semi-cryo demonstrator trajectories.
+              clearance zone extends 85–640 km downrange for RH-560 Mk-III, LPSC semi-cryo, and
+              HLVM3 Gaganyaan IADT-01 sea-recovery profiles.
             </p>
             <p>
               <strong className="text-slate-100">TERLS Thumba (8.53°N, 76.86°E):</strong>{' '}
               Situated directly beneath the geomagnetic dip equator for E-region Equatorial
-              Electrojet sounding. Westward Arabian Sea firing corridor (245°–268° azimuth) with
-              strict 3σ impact containment verification prior to T−0 arming.
+              Electrojet sounding. Westward Arabian Sea corridor (245°–268° azimuth) with strict 3σ
+              impact containment verification prior to T−0 arming.
             </p>
             <p>
-              <strong className="text-slate-100">Flight Termination System (FTS):</strong> Instantaneous
-              thrust cutoff triggered if crossrange deviation exceeds corridor bounds or if static
-              stability drops below 1.0 calibre during boost.
+              <strong className="text-slate-100">Kulasekarapattinam SSLV Launch Complex (8.39°N, 78.05°E):</strong>{' '}
+              ISRO&apos;s coastal Tamil Nadu launchpad enabling direct southward polar trajectories
+              (172°–185° azimuth) over the Indian Ocean with zero Sri Lanka dogleg maneuver,
+              significantly improving small-launcher payload fraction.
             </p>
           </div>
         </section>
@@ -303,30 +304,32 @@ export const IndianSpaceResourcesTab: React.FC<IndianSpaceResourcesTabProps> = (
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <h3 className="font-display text-base font-bold text-slate-100">
-              ISRO LPSC Bengaluru Transducer &amp; Voting Standards
+              LPSC Transducer Standards &amp; IN-SPACe NGeP Guidelines
             </h3>
           </div>
           <div className="space-y-2.5 text-xs text-slate-300 leading-relaxed">
             <p>
-              <strong className="text-slate-100">Triple Modular Redundancy (TMR):</strong> Critical
-              combustion chamber pressure (P_c) taps deploy three isolated strain-gauge pressure
-              transducers (PT-A, PT-B, PT-C) sampled at ≥100 Hz.
+              <strong className="text-slate-100">2026 LPSC Semi-Cryogenic PHTA Telemetry:</strong>{' '}
+              Tracks high-pressure RP-1/LOX and LOX-Methane power-head chamber pressure (165 bar),
+              turbopump shaft speed (~32,400 RPM), and injector ΔP across triple-modular-redundant
+              (PT-A/B/C) 100 Hz strain-gauge channels with &lt;20 ms Mid-Value Selection isolation.
             </p>
             <p>
-              <strong className="text-slate-100">Mid-Value Selection (MVS) &amp; Kalman Conditioning:</strong>{' '}
-              Median voting rejects any single hard-over spike, drop-zero, or thermal drift within
-              &lt;20 ms (&lt;2 avionics frames), feeding a 1D Kalman estimator with zero telemetry
-              interruption.
+              <strong className="text-slate-100">IN-SPACe NGeP (Non-Governmental Entities) Authorization:</strong>{' '}
+              Private Indian launch providers (Skyroot Vikram-S/I, Agnikul Agnibaan SOrTeD) follow
+              IN-SPACe NGeP Norms, Guidelines &amp; Procedures requiring 3σ Monte Carlo range safety
+              containment, verified Flight Termination System (FTS) destruct links, and SDSC SHAR /
+              Kulasekarapattinam telemetry compatibility.
             </p>
             <p>
-              <strong className="text-slate-100">IN-SPACe Commercial Benchmarks:</strong> Architecture
-              parallels Vikram-S/I solid-stage avionics and Agnibaan SOrTeD semi-cryogenic
-              pressure-fed/turbopump qualification protocols.
+              <strong className="text-slate-100">Gaganyaan IADT-01 Recovery Benchmark:</strong>{' '}
+              Dual-event apex cover jettison, drogue stabilization (18 m/s), and triple-main canopy
+              deployment at 450 m AGL yielding nominal 5.2 m/s Bay of Bengal splashdown.
             </p>
           </div>
           <div className="pt-1 flex items-center gap-2 text-[11px] font-mono text-slate-400">
             <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Reference alignment: ISRO VSSC / LPSC / MOSDAC educational parameters</span>
+            <span>Reference alignment: ISRO VSSC / LPSC / MOSDAC / IN-SPACe NGeP</span>
           </div>
         </section>
       </div>
